@@ -1,0 +1,77 @@
+<html>
+<head>
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta http-equiv=Content-Type content="text/html; charset=utf-8">
+    <title>Правильные скобочные последовательности</title>
+    <link rel="stylesheet" type="text/css" href="../style/style.css">
+    <script type="text/javascript" src="../syntax/sh_main.min.js"></script>
+    <script type="text/javascript" src="../syntax/sh_pascal.min.js"></script>
+    <script type="text/javascript" src="../syntax/sh_cpp.min.js"></script>
+    <script type="text/javascript" src="../syntax/sh_python.js"></script>
+
+    <link type="text/css" rel="stylesheet" href="../style/sh_nedit.css">
+    <script>
+window.MathJax = {tex: {inlineMath: [['$', '$'], ['\\(', '\\)']]}};
+</script>
+    <script async src="https://cdn.jsdelivr.net/npm/mathjax@4.1.3/tex-chtml.js"></script>
+<link rel="stylesheet" type="text/css" href="../style/site.css">
+<script src="../js/site.js" defer></script>
+</head>
+<body onLoad="sh_highlightDocument();">
+
+<div id="content">
+    <h1>Правильные скобочные последовательности</h1>
+
+    <h3>Генерация правильных скобочных последовательностей</h3>
+
+
+    <p>Правила:</p>
+
+    <ol>
+        <li>На каждом шаге открывающих скобок должно быть больше или столько же, сколько закрывающих.</li>
+        <li>К концу строки все открывающие скобки должны быть закрыты.</li>
+    </ol>
+
+
+<pre class="sh_python" data-src="../tasks/brackets/brackets.py"><a href="../tasks/brackets/brackets.py">brackets.py</a></pre>
+
+    <p>$n = 2$</p>
+
+<pre>
+(())
+()()
+</pre>
+
+    <p>$n = 3$</p>
+
+<pre>
+((()))
+(()())
+(())()
+()(())
+()()()
+</pre>
+
+    <p>$n = 4$</p>
+<pre>
+(((())))
+((()()))
+((())())
+((()))()
+(()(()))
+(()()())
+(()())()
+(())(())
+(())()()
+()((()))
+()(()())
+()(())()
+()()(())
+()()()()
+</pre>
+
+</div>
+
+</body>
+
+</html>
