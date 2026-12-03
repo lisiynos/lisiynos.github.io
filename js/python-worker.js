@@ -3,7 +3,7 @@
 // lesson costs nothing until a reader runs a program. The program runs here, not on the page, so an endless
 // loop can be stopped by terminating this worker. Pyodide 314 needs a module worker: site.js creates this file
 // with { type: 'module' }, because a classic worker (importScripts) cannot load pyodide.js.
-import { loadPyodide } from 'https://cdn.jsdelivr.net/pyodide/v314.0.7/full/pyodide.mjs';
+import { loadPyodide } from 'https://cdn.jsdelivr.net/pyodide/v314.0.8/full/pyodide.mjs';
 
 // Pyodide loads once per worker; the page hears of it with 'ready', so it can tell an error of a program from a
 // failed start. A failure is kept and not retried here: the next run reports it with reload: true, and the page
