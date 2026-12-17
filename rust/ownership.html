@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Владение и заимствование · Учебник по Rust</title>
+    <link rel="stylesheet" href="../style/style.css">
+    <link rel="stylesheet" href="../style/site.css">
+    <link rel="stylesheet" href="book.css">
+    <script src="../js/site.js" defer></script>
+    <script src="book.js" defer></script>
+</head>
+<body class="rust-book">
+<main id="content">
+<h1>4. Владение и заимствование</h1>
+<ul class="tags"><li><a href="../tags.html?tag=Rust">Rust</a></li></ul>
+<p class="lead">Имя участника нужно и для табло, и для диплома. Передадим его первой функции, затем второй. С числом баллов это работало сразу. Со строкой компилятор может остановить нас уже на втором вызове. Разберём, когда функция получает значение целиком, а когда ей достаточно временного доступа.</p>
+
+<h2>Кто отвечает за память строки</h2>
+<p>До сих пор мы печатали готовые надписи вроде <code>"Мира"</code>. Теперь создадим строку типа <code>String</code>, которую можно дополнять. Вызов <code>String::from("Мира")</code> создаст для текста свой буфер в динамической памяти. Само значение <code>String</code> хранит указатель на этот буфер, текущую длину в байтах и вместимость.</p>
+<p>Когда строка больше не нужна, её буфер нужно освободить ровно один раз. В Rust за это отвечает <strong>владелец</strong>. Если локальная переменная всё ещё владеет строкой на выходе из своего блока, Rust автоматически вызывает код уничтожения значения и память освобождается. Владение можно передать.</p>
+<p><strong>Перемещение строки и копирование балла на Rust</strong></p>
+<pre><code class="language-rust">fn main() {
+    let name = String::from("Мира");
+    let score: u8 = 95;
+
+    let winner = name;
+    let best = score;
+
+    println!("{winner} {best}");
+    println!("Исходный балл {score}");
+}</code></pre>
+<p>Получатся строки <samp>Мира 95</samp> и <samp>Исходный балл 95</samp>. Теперь попробуйте в конце <code>main</code> перед закрывающей скобкой дописать <code>println!("{name}");</code>. Компилятор выдаст <code>E0382</code> и покажет, где значение переместилось и где вы попытались снова обратиться к нему.</p>
+<ul>
+    <li><code>let winner = name;</code> передаёт владение строкой переменной <code>winner</code>. Это <strong>перемещение</strong> (move). Второго буфера с буквами не появляется. Читать прежнее значение через <code>name</code> теперь нельзя.</li>
+    <li><code>let best = score;</code> оставляет доступными оба числа. У типа <code>u8</code> есть свойство <code>Copy</code>. При передаче по значению Rust делает независимую копию самого числа. Так же ведут себя <code>bool</code> и массивы из элементов с <code>Copy</code>.</li>
+</ul>
+<p>Если бы у <code>String</code> просто скопировались указатель, длина и вместимость, два владельца могли бы попытаться освободить одну область памяти. Правило перемещения исключает такую ситуацию ещё при компиляции. Удалите экспериментальную строку перед следующим запуском.</p>
+
+<h2>Передача значения в функцию и возврат</h2>
+<p>Параметр <code>name: String</code> получает строку во владение по тем же правилам, что и переменная слева от <code>=</code>. В следующей программе функция дописывает к имени результат и возвращает готовую строку.</p>
+<p><strong>Сборка строки протокола на Rust</strong></p>
+<pre><code class="language-rust">fn finish(mut name: String, score: u8) -&gt; String {
+    name.push(' ');
+    name.push_str(&amp;score.to_string());
+    name
+}
+
+fn main() {
+    let participant = String::from("Лев");
+    let row = finish(participant, 96);
+    println!("{row}");
+}</code></pre>
+<p>Проследите за одной строкой. Сначала ею владеет <code>participant</code>. При вызове <code>finish</code> владельцем становится параметр <code>name</code>. Разрешение <code>mut</code> позволяет функции изменить полученную строку. Последнее выражение передаёт её вызывающему коду, и владельцем становится <code>row</code>. Вывод — <samp>Лев 96</samp>.</p>
+<p>Метод <code>push</code> добавляет один символ типа <code>char</code>, записанный в одинарных кавычках. Здесь это пробел. Метод <code>to_string</code> превращает число в текст. Метод <code>push_str</code> дописывает текст в конец строки. Знак <code>&amp;</code> позволяет ему прочитать временный текст без получения прав владельца.</p>
+
+<h2>Чтение через общую ссылку &amp;str</h2>
+<p>И табло, и диплом могут просто прочитать имя. Дадим каждой функции ссылку. Получение доступа к данным через ссылку называется <strong>заимствованием</strong>. Для чтения текста удобно принимать <code>&amp;str</code> — ссылку на строковый срез. Он может охватывать всю строку или её часть.</p>
+<p><strong>Два читателя одного имени на Rust</strong></p>
+<pre><code class="language-rust">fn show(name: &amp;str, score: u8) {
+    println!("{name} {score}");
+}
+
+fn diploma(name: &amp;str) {
+    println!("Диплом получает {name}");
+}
+
+fn main() {
+    let name = String::from("Мира");
+    show(&amp;name, 95);
+    diploma(&amp;name);
+    println!("Проверено имя {name}");
+}</code></pre>
+<p>Программа напечатает <samp>Мира 95</samp>, <samp>Диплом получает Мира</samp> и <samp>Проверено имя Мира</samp>, каждую запись с новой строки. В месте вызова <code>&amp;name</code> создаёт ссылку на <code>String</code>, которую Rust здесь автоматически преобразует в <code>&amp;str</code>. Владельцем остаётся <code>name</code> из <code>main</code>. Форматирование в <code>println!</code> тоже заимствует значение для печати.</p>
+<p>Проверьте, что <code>diploma("Ася");</code> тоже работает. У текстового литерала уже есть подходящий тип <code>&amp;str</code>. Эта функция может работать с обоими источниками текста.</p>
+
+<h2>Изменение через исключительную ссылку &amp;mut</h2>
+<p>Допустим, имя уже записано в строку протокола. Нужно дописать к нему разделитель и балл прямо в этой строке, оставив владение у вызывающего кода. Теперь функция принимает <code>&amp;mut String</code>.</p>
+<p><strong>Редактирование записи на Rust</strong></p>
+<pre><code class="language-rust">fn append_score(row: &amp;mut String, score: u8) {
+    row.push(' ');
+    row.push_str(&amp;score.to_string());
+}
+
+fn main() {
+    let mut row = String::from("Ася");
+    let draft = &amp;row;
+    println!("Черновик — {draft}");
+    append_score(&amp;mut row, 81);
+    println!("Протокол — {row}");
+}</code></pre>
+<p>Видим <samp>Черновик — Ася</samp> и <samp>Протокол — Ася 81</samp>. Здесь <code>let mut row</code> разрешает изменять строку, а <code>&amp;mut row</code> временно даёт функции исключительный доступ к ней. Пока функция пользуется этим доступом, другие читатели не могут одновременно обращаться к тем же данным.</p>
+<p>Для одной и той же области данных допустимы несколько одновременных общих заимствований или одно исключительное. Например, при дописывании строки иногда приходится выделить буфер побольше и перенести туда текст. Ссылка на старый текст в таком случае стала бы недействительной.</p>
+<p><strong>Эксперимент.</strong> Перенесите печать черновика ниже вызова <code>append_score</code>. Получите <code>E0502</code>. Найдите в диагностике место создания общей ссылки <code>draft</code>, попытку изменить строку и последующее чтение <code>draft</code>. Именно последнее чтение заставляет общее заимствование продолжаться во время изменения. В исходной версии оно могло закончиться сразу после печати черновика, хотя закрывающая скобка ещё далеко.</p>
+
+<h2>Когда пригодится clone</h2>
+<p>Ссылка на текущую строку не запоминает её прошлое содержимое. Если черновик нужен <em>после</em> правки как отдельная версия документа, создайте самостоятельную копию.</p>
+<p><strong>Две версии строки на Rust</strong></p>
+<pre><code class="language-rust">fn main() {
+    let mut row = String::from("Ася");
+    let draft = row.clone();
+    row.push_str(" 81");
+    println!("{draft} → {row}");
+}</code></pre>
+<p>Вывод — <samp>Ася → Ася 81</samp>. Для <code>String</code> вызов <code>clone()</code> копирует содержимое. Цена растёт с длиной текста. Прежде чем исправлять ошибку перемещения через <code>clone()</code>, определите, понадобятся ли две независимые версии. Для двух операций чтения обычно достаточно ссылок.</p>
+
+<h2>Практика</h2>
+<p><strong>1. Обновить рекорд.</strong> Напишите функцию <code>update(best: &amp;mut u8, score: u8)</code>, которая меняет чужой рекорд только при улучшении. Начните с 70, передайте 95 и затем 81. Для доступа к числу по ссылке используйте <code>*best</code>.</p>
+<details class="solution">
+    <summary>Как изменить само число</summary>
+    <p>Оператор <code>*</code> разыменовывает ссылку. Справа в сравнении мы читаем число, а слева в присваивании указываем, куда записать новый результат. Если передать параметр просто как <code>mut best: u8</code>, функция изменит только локальную копию.</p>
+    <p><strong>Решение на Rust</strong></p>
+    <pre><code class="language-rust">fn update(best: &amp;mut u8, score: u8) {
+    if score &gt; *best {
+        *best = score;
+    }
+}
+
+fn main() {
+    let mut best = 70;
+    update(&amp;mut best, 95);
+    update(&amp;mut best, 81);
+    println!("{best}");
+}</code></pre>
+    <p>Два последовательных заимствования допустимы. Первое закончено к моменту второго вызова. Ответ — <samp>95</samp>.</p>
+</details>
+<p><strong>2. Две правки.</strong> Создайте строку <code>Лев</code>. Получите две ссылки <code>&amp;mut</code> на неё, через первую допишите пробел, через вторую — число 96. Сначала объявите обе ссылки подряд и найдите ошибку <code>E0499</code>. Затем исправьте её, сохранив обе правки и обойдясь без <code>clone()</code>.</p>
+<details class="solution">
+    <summary>Как развести заимствования во времени</summary>
+    <p>Достаточно получить вторую ссылку после последнего использования первой. Лишних блоков с фигурными скобками не потребуется.</p>
+    <p><strong>Решение на Rust</strong></p>
+    <pre><code class="language-rust">fn main() {
+    let mut row = String::from("Лев");
+    let first = &amp;mut row;
+    first.push(' ');
+    let second = &amp;mut row;
+    second.push_str("96");
+    println!("{row}");
+}</code></pre>
+    <p>Получится <samp>Лев 96</samp>. В обычном коде можно вызвать оба метода прямо у <code>row</code>. При каждом вызове Rust сам создаст нужное заимствование.</p>
+</details>
+
+<p class="reading">Подробнее о <a href="https://doc.rust-lang.org/book/ch04-01-what-is-ownership.html">владении</a> и <a href="https://doc.rust-lang.org/book/ch04-02-references-and-borrowing.html">ссылках</a> в The Rust Programming Language. Разборы ошибок доступны по кодам <a href="https://doc.rust-lang.org/error_codes/E0382.html">E0382</a>, <a href="https://doc.rust-lang.org/error_codes/E0502.html">E0502</a> и <a href="https://doc.rust-lang.org/error_codes/E0499.html">E0499</a>.</p>
+</main>
+</body>
+</html>

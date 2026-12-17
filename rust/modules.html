@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Модули и тесты · Учебник по Rust</title>
+    <link rel="stylesheet" href="../style/style.css">
+    <link rel="stylesheet" href="../style/site.css">
+    <link rel="stylesheet" href="book.css">
+    <script src="../js/site.js" defer></script>
+    <script src="book.js" defer></script>
+</head>
+<body class="rust-book">
+<main id="content">
+<h1>13. Модули и тесты</h1>
+<ul class="tags"><li><a href="../tags.html?tag=Rust">Rust</a></li></ul>
+<p class="lead">После трёх попыток на 70, 95 и 81 балл в таблице осталось 81. Ошибка в чтении файла, в подсчёте или в печати? Вынесем правило зачёта в отдельную функцию и проверим его без файлов и терминала.</p>
+
+<h2>Пакет, крейт и модуль</h2>
+<p>Откройте проект <code>practice</code> из <a href="start.html">первой главы</a>. Его каталог с файлом <code>Cargo.toml</code> задаёт <em>пакет</em>. Cargo может собрать из пакета несколько программ и одну библиотеку. Каждая из этих целей компилируется как отдельный <em>крейт</em>. У исполняемого крейта корень обычно в <code>src/main.rs</code>, у библиотечного в <code>src/lib.rs</code>.</p>
+<p>Внутри крейта имена можно объединять в <em>модули</em>. Сделаем модуль <code>scoring</code> с одной доступной снаружи функцией. Решим, что пустой список попыток и попытка с нулевым баллом дают разные результаты. Это различие выражает тип <code>Option&lt;u8&gt;</code>.</p>
+<p><strong>Модуль подсчёта и два теста на Rust</strong></p>
+<pre><code class="language-rust" data-tests>mod scoring {
+    fn valid(score: u8) -&gt; bool {
+        score &lt;= 100
+    }
+
+    pub fn best(attempts: &amp;[u8]) -&gt; Option&lt;u8&gt; {
+        attempts.iter().copied().filter(|&amp;n| valid(n)).max()
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::best;
+
+        #[test]
+        fn worse_attempt_keeps_record() {
+            assert_eq!(best(&amp;[70, 95, 81]), Some(95));
+        }
+
+        #[test]
+        fn zero_is_a_score() {
+            assert_eq!(best(&amp;[]), None);
+            assert_eq!(best(&amp;[0]), Some(0));
+        }
+    }
+}
+
+fn main() {
+    println!("{:?}", scoring::best(&amp;[70, 95, 81]));
+}</code></pre>
+<p>Сохраните программу в <code>src/main.rs</code>. Команда <code>cargo run</code> напечатает <samp>Some(95)</samp>. Путь <code>scoring::best</code> идёт из корня крейта в модуль, а затем к функции. Ключевое слово <code>pub</code> позволяет вызвать её из родительского модуля. Вспомогательная <code>valid</code> доступна внутри <code>scoring</code> и его потомкам. Попробуйте вызвать <code>scoring::valid(50)</code> из <code>main</code>. Компилятор укажет на закрытую функцию. Отмените эксперимент перед запуском тестов.</p>
+<p>Фильтр отбрасывает числа выше 100. Это осознанное правило <em>для этой функции</em>. Если после фильтра ничего не осталось, <code>max</code> вернёт <code>None</code>. В итоговом проекте требования строже. Там нужно сообщить, в какой строке встретилось неверное число.</p>
+
+<h2>Что делает cargo test</h2>
+<p>Атрибут <code>#[cfg(test)]</code> включает вложенный модуль при сборке этого крейта для тестирования. Путь <code>super</code> ведёт на один уровень вверх, из <code>tests</code> в <code>scoring</code>. Запись <code>use super::best</code> позволяет обращаться к функции по короткому имени. Атрибут <code>#[test]</code> отмечает функцию, которую вызовет тестовая программа.</p>
+<pre><code>cargo test
+cargo test worse_attempt</code></pre>
+<p>Первая команда запускает все тесты пакета, вторая выбирает тесты по подстроке имени. <code>assert_eq!</code> сравнивает два значения. Если они разные, макрос вызывает панику и показывает обе стороны. Обычно первым ставят полученное значение, вторым ожидаемое.</p>
+<p>Теперь замените <code>.max()</code> на <code>.last()</code>. Код по-прежнему компилируется. Первый тест выдаст <samp>left: Some(81)</samp> и <samp>right: Some(95)</samp>. Второй пройдёт, ведь для одного элемента последний результат совпадает с лучшим. Верните <code>.max()</code> и убедитесь, что проходят оба теста. Теперь вы знаете, от какой ошибки защищает первый тест.</p>
+
+<h2>Как разнести код по файлам</h2>
+<p>Когда модуль вырастет, вынесите его из <code>src/main.rs</code>. Сделайте это в два шага, каждый раз проверяя сборку.</p>
+<ol>
+    <li>Перенесите всё <em>внутри</em> фигурных скобок <code>mod scoring { … }</code>, включая тесты, в <code>src/scoring.rs</code>. В <code>main.rs</code> замените объявление с телом строкой <code>mod scoring;</code>. Rust найдёт содержимое модуля по имени файла. Выполните <code>cargo test</code>.</li>
+    <li>Перенесите объявление в новый <code>src/lib.rs</code> и сделайте его публичным, чтобы весь файл состоял из строки <code>pub mod scoring;</code>. В <code>src/main.rs</code> на месте прежнего объявления оставьте <code>use practice::scoring;</code>. Запустите <code>cargo run</code> и <code>cargo test</code>.</li>
+</ol>
+<p>Cargo сообщает о тестах каждой цели отдельно. Ноль тестов у <code>main.rs</code> после переноса — ожидаемый результат. Оба теста теперь проверяют библиотеку.</p>
+<p>Теперь <code>practice</code> в пути — имя библиотеки из этого пакета. В файле программы остались импорт и функция <code>main</code>. Запись <code>mod</code> подключает модуль к дереву крейта, а <code>use</code> вводит имя в текущую область видимости. Если написать <code>mod scoring;</code> в обоих корнях, исходник скомпилируется в двух крейтах по отдельности.</p>
+
+<h2>Практика</h2>
+<p><strong>1. Проверка границы.</strong> Придумайте два вызова <code>best</code>, которые вместе обнаружат и замену <code>&lt;=</code> на <code>&lt;</code>, и случайное удаление фильтра. Запишите их в новом тесте внутри <code>tests</code>.</p>
+<details class="solution">
+    <summary>Какие значения разделяют эти ошибки</summary>
+    <p>Проверьте <code>assert_eq!(best(&amp;[99, 100]), Some(100));</code> и <code>assert_eq!(best(&amp;[101]), None);</code>. Первая проверка поймает потерю допустимой сотни. Вторая не позволит засчитать попытку за пределами шкалы. Убедитесь в этом, внеся ошибки по очереди.</p>
+</details>
+<p><strong>2. Внешний пользователь.</strong> После выделения библиотеки создайте в корне пакета каталог <code>tests</code>, а в нём файл <code>public.rs</code>. Как проверить, что другая программа может вызвать <code>best</code>?</p>
+<details class="solution">
+    <summary>Интеграционный тест через публичный путь</summary>
+    <p>Сохраните в файле <code>tests/public.rs</code> следующий тест и выполните <code>cargo test --test public</code>. Cargo собирает такой файл как отдельный крейт. Путь через <code>practice</code> доступен благодаря двум <code>pub</code> — у модуля и у функции.</p>
+    <p><strong>Проверка библиотеки на Rust</strong></p>
+<pre><code class="language-rust" data-file="tests/public.rs">#[test]
+fn public_score() {
+    assert_eq!(practice::scoring::best(&amp;[100, 0]), Some(100));
+}</code></pre>
+</details>
+<p class="reading">Подробнее о <a href="https://doc.rust-lang.org/book/ch07-02-defining-modules-to-control-scope-and-privacy.html">модулях и видимости</a> и <a href="https://doc.rust-lang.org/book/ch11-03-test-organization.html">видах тестов</a> в официальной книге.</p>
+</main>
+</body>
+</html>

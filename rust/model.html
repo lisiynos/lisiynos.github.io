@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Структуры, перечисления и match · Учебник по Rust</title>
+    <link rel="stylesheet" href="../style/style.css">
+    <link rel="stylesheet" href="../style/site.css">
+    <link rel="stylesheet" href="book.css">
+    <script src="../js/site.js" defer></script>
+    <script src="book.js" defer></script>
+</head>
+<body class="rust-book">
+<main id="content">
+<h1>6. Структуры, перечисления и match</h1>
+<ul class="tags"><li><a href="../tags.html?tag=Rust">Rust</a></li></ul>
+<p class="lead">Ася получила ноль баллов, а решение Льва ещё проверяют. Как различить эти ситуации на табло? Выберем типы, которые позволят хранить имя вместе с результатом и учитывать при поиске рекорда только проверенные попытки.</p>
+
+<h2>Именованные поля struct</h2>
+<p>Пару <code>("Мира", 80)</code> удобно записать, пока все помнят, что означает число. Если добавить номер задачи и время отправки, легко перепутать позиции. В структуре у каждого поля есть имя и тип. Заведём структуру для одной проверенной попытки.</p>
+<p><strong>Запись в протоколе на Rust</strong></p>
+<pre><code class="language-rust">#[derive(Debug)]
+struct Attempt {
+    name: String,
+    score: u8,
+}
+
+fn main() {
+    let name = String::from("Мира");
+    let mut attempt = Attempt { name, score: 60 };
+    println!("{attempt:?}");
+
+    attempt.score = 80;
+    println!("{} {}", attempt.name, attempt.score);
+}</code></pre>
+<p>Вывод начинается с <samp>Attempt { name: "Мира", score: 60 }</samp>. Атрибут <code>#[derive(Debug)]</code> просит компилятор подготовить отладочное представление структуры для формата <code>{:?}</code>. Во второй строке мы сами выбираем, как показать поля читателю, и получаем <samp>Мира 80</samp>. Здесь мы исправили запись после перепроверки.</p>
+<p>Если имя переменной совпадает с именем поля, запись <code>name: name</code> сокращается до <code>name</code>. Строка при этом перемещается в структуру. Обращайтесь к ней через <code>attempt.name</code>. Попытка напечатать прежнюю переменную <code>name</code> после создания структуры даст ошибку <code>E0382</code>. Изменяемость задаётся через <code>let mut</code> для экземпляра целиком.</p>
+
+<h2>Связанные функции и методы impl</h2>
+<p>Сделаем отдельную запись для лучшего балла участника. Первая попытка задаёт начальный результат. Каждая следующая меняет его, только если балл вырос. Чтобы все места программы следовали одному правилу, опишем его в методе <code>record</code>.</p>
+<p><strong>Обновление личного рекорда на Rust</strong></p>
+<pre><code class="language-rust">struct Standing {
+    name: String,
+    best: u8,
+}
+
+impl Standing {
+    fn new(name: String, first: u8) -&gt; Self {
+        Self { name, best: first }
+    }
+
+    fn record(&amp;mut self, score: u8) {
+        self.best = self.best.max(score);
+    }
+
+    fn line(&amp;self) -&gt; String {
+        format!("{} {}", self.name, self.best)
+    }
+}
+
+fn main() {
+    let mut mira = Standing::new(String::from("Мира"), 60);
+    mira.record(80);
+    mira.record(70);
+    println!("{}", mira.line());
+}</code></pre>
+<p>Программа напечатает <samp>Мира 80</samp>. В блоке <code>impl Standing</code> имя <code>Self</code> обозначает сам тип <code>Standing</code>. Строчная буква в <code>self</code> меняет смысл. Так называется экземпляр, с которым работает метод.</p>
+<ul>
+    <li><code>Standing::new</code> вызывают через имя типа. Эта связанная функция создаёт запись. Имя <code>new</code> выбрано по соглашению.</li>
+    <li><code>record(&amp;mut self, ...)</code> требует исключительного доступа. Для вызова <code>mira.record(80)</code> компилятор сам заимствует <code>mira</code> как <code>&amp;mut mira</code>.</li>
+    <li><code>line(&amp;self)</code> читает поля через общую ссылку. После вызова запись можно использовать дальше.</li>
+    <li>Метод с параметром <code>self</code> по значению получил бы запись в собственность. Такой метод уместен, например, если нужно забрать из неё поле <code>name</code> и завершить работу с записью.</li>
+</ul>
+<p>В примере считаем, что баллы уже проверены. Тип <code>u8</code> допускает и 101, и 255. В первом упражнении вы добавите проверку.</p>
+
+<h2>Варианты enum и сопоставление с образцом в match</h2>
+<p>Вернёмся к одной попытке. Пока её проверяют, балла нет. После проверки появляется балл. Если жюри отменило попытку, хочется сохранить причину. Перечисление <code>enum</code> позволяет выбрать ровно один из этих вариантов. У каждого варианта свои данные.</p>
+<p><strong>Сообщения о ходе проверки на Rust</strong></p>
+<pre><code class="language-rust">enum Verdict {
+    Pending,
+    Scored(u8),
+    Cancelled(String),
+}
+
+fn message(verdict: &amp;Verdict) -&gt; String {
+    match verdict {
+        Verdict::Pending =&gt; String::from("На проверке"),
+        Verdict::Scored(100) =&gt; String::from("Полное решение"),
+        Verdict::Scored(points) =&gt; format!("Балл — {points}"),
+        Verdict::Cancelled(reason) =&gt; format!("Отмена — {reason}"),
+    }
+}
+
+fn main() {
+    let verdicts = [
+        Verdict::Pending,
+        Verdict::Scored(0),
+        Verdict::Scored(100),
+        Verdict::Cancelled(String::from("повторная отправка")),
+    ];
+    for verdict in &amp;verdicts {
+        println!("{}", message(verdict));
+    }
+}</code></pre>
+<p>Первые две строки — <samp>На проверке</samp> и <samp>Балл — 0</samp>. Теперь эти случаи различимы. Далее появятся <samp>Полное решение</samp> и <samp>Отмена — повторная отправка</samp>.</p>
+<p>Выражение <code>match</code> проверяет образцы сверху вниз и вычисляет правую часть первой подходящей ветви. Для сотни срабатывает точный образец <code>Scored(100)</code>. Если поднять общий случай <code>Scored(points)</code> выше, он перехватит и сотню. Компилятор предупредит о недостижимой ветви. Все ветви здесь дают один тип <code>String</code>, поэтому результат <code>match</code> можно сразу вернуть из функции.</p>
+<p>В <code>message</code> передали ссылку на перечисление. При разборе Rust заимствует вложенные поля, и у <code>reason</code> получается тип <code>&amp;String</code>. Благодаря этому причина отмены сохраняется в массиве.</p>
+<p>Удалите ветвь <code>Cancelled</code>. Компилятор укажет на неразобранный случай (E0004). Образец <code>_</code> подходит под любое оставшееся значение. С ним при добавлении нового варианта компилятор уже не попросит обновить разбор. Для экрана, где каждому состоянию соответствует своё сообщение, лучше перечислить варианты явно.</p>
+
+<h2>Отсутствующее значение в Option</h2>
+<p>Для расчёта рекорда причина отсутствия балла не важна. Достаточно двух случаев, и они уже описаны в стандартном перечислении <code>Option&lt;T&gt;</code>. Буква <code>T</code> обозначает тип полезного значения. В <code>Option&lt;u8&gt;</code> можно записать <code>Some(0)</code>, <code>Some(80)</code> или <code>None</code>. Варианты <code>Some</code> и <code>None</code> доступны без отдельного импорта.</p>
+<p><strong>Первый результат на Rust</strong></p>
+<pre><code class="language-rust">fn first_score(scores: &amp;[u8]) -&gt; Option&lt;u8&gt; {
+    match scores.first() {
+        Some(score) =&gt; Some(*score),
+        None =&gt; None,
+    }
+}
+
+fn main() {
+    let asya = first_score(&amp;[0, 60]);
+    let lev = first_score(&amp;[]);
+    println!("{asya:?} {lev:?}");
+
+    if let Some(points) = asya {
+        println!("Ася {points}");
+    }
+}</code></pre>
+<p>Сначала вы увидите <samp>Some(0) None</samp>, затем <samp>Ася 0</samp>. Метод <code>first()</code> возвращает <code>Option&lt;&amp;u8&gt;</code>. Если первый элемент есть, получаем ссылку на него. Оператор <code>*</code> даёт доступ к числу, которое копируется в новый <code>Some</code>. Этот частый случай можно записать короче, заменив весь <code>match</code> на <code>scores.first().copied()</code>.</p>
+<p>Конструкция <code>if let</code> удобна, когда нужно выполнить действие только при совпадении с одним образцом. При <code>None</code> тело просто пропускается. Если требуется вывести и сообщение об отсутствии попыток, используйте <code>match</code> или добавьте <code>else</code>.</p>
+
+<h3>Цепочки условий в Rust 2024</h3>
+<p>Предположим, судья хочет видеть только ненулевые результаты. В последнем примере замените условие <code>if let Some(points) = asya</code> на <code>if let Some(points) = asya &amp;&amp; points &gt; 0</code>. Сначала программа проверяет, есть ли результат. Только если образец совпал, можно обратиться к <code>points</code> во второй проверке. Для <code>Some(0)</code> первая проверка пройдёт, а вторая остановит печать строки с именем. Поменяйте первый балл Аси на 75, и строка снова появится.</p>
+<p>Условия с <code>let</code>, соединённые через <code>&amp;&amp;</code>, поддерживаются <a href="https://blog.rust-lang.org/2025/06/26/Rust-1.88.0/">с Rust 1.88</a> в редакции 2024. Если компилятор подсказывает сменить редакцию, проверьте <code>edition</code> в <code>Cargo.toml</code>. В старом проекте можно поместить второе условие отдельным <code>if</code> внутрь <code>if let</code>.</p>
+
+<h2>Практика</h2>
+<p><strong>1. Проверьте балл.</strong> Напишите связанную функцию <code>Attempt::new(name: String, score: u8) -&gt; Option&lt;Self&gt;</code>. Она должна создавать попытку только при балле от 0 до 100 включительно. Проверьте границы и значение 101.</p>
+<details class="solution">
+    <summary>Разбор создания попытки и let … else</summary>
+    <p>Нижнюю границу гарантирует тип. Для верхней достаточно одного сравнения. В цикле используем <code>let … else</code>, чтобы сразу пропустить неверную запись. Ветвь <code>else</code> обязана передать управление за пределы текущего блока, например через <code>continue</code> или <code>return</code>.</p>
+    <p><strong>Решение на Rust</strong></p>
+    <pre><code class="language-rust">struct Attempt {
+    name: String,
+    score: u8,
+}
+
+impl Attempt {
+    fn new(name: String, score: u8) -&gt; Option&lt;Self&gt; {
+        if score &gt; 100 {
+            return None;
+        }
+        Some(Self { name, score })
+    }
+}
+
+fn main() {
+    for points in [0, 100, 101] {
+        let Some(row) = Attempt::new(String::from("Лев"), points) else {
+            println!("Недопустимый балл {points}");
+            continue;
+        };
+        println!("{} {}", row.name, row.score);
+    }
+}</code></pre>
+    <p>Получатся <samp>Лев 0</samp>, <samp>Лев 100</samp> и <samp>Недопустимый балл 101</samp>. Проверка работает при вызове <code>new</code>. В этом же модуле ещё можно создать структуру напрямую и обойти проверку.</p>
+</details>
+<p><strong>2. Найдите лучший балл.</strong> Функция получает срез <code>&amp;[Option&lt;u8&gt;]</code>. Пропустите попытки без оценки. Верните <code>None</code>, если оценок пока нет. Для одного нулевого результата верните <code>Some(0)</code>.</p>
+<details class="solution">
+    <summary>Разбор накопления рекорда</summary>
+    <p>Начните с отсутствующего рекорда. Первый известный балл станет рекордом, каждый следующий сравните с текущим. На каждом шаге переменная <code>best</code> хранит ответ для уже просмотренной части среза.</p>
+    <p><strong>Решение на Rust</strong></p>
+    <pre><code class="language-rust">fn record(scores: &amp;[Option&lt;u8&gt;]) -&gt; Option&lt;u8&gt; {
+    let mut best = None;
+    for &amp;score in scores {
+        if let Some(points) = score {
+            best = Some(match best {
+                Some(previous) =&gt; points.max(previous),
+                None =&gt; points,
+            });
+        }
+    }
+    best
+}
+
+fn main() {
+    println!("{:?}", record(&amp;[None, None]));
+    println!("{:?}", record(&amp;[Some(0)]));
+    println!("{:?}", record(&amp;[Some(80), None, Some(60)]));
+}</code></pre>
+    <p>Проверьте вывод <samp>None</samp>, <samp>Some(0)</samp>, <samp>Some(80)</samp>. Для пустого среза цикл пропускается, и функция возвращает начальное значение <code>None</code>.</p>
+</details>
+
+<p class="reading">Подробнее о <a href="https://doc.rust-lang.org/book/ch05-03-method-syntax.html">методах</a>, <a href="https://doc.rust-lang.org/book/ch06-01-defining-an-enum.html">перечислениях</a>, <a href="https://doc.rust-lang.org/book/ch06-02-match.html">match</a> и <a href="https://doc.rust-lang.org/book/ch06-03-if-let.html">let … else</a> в The Rust Programming Language.</p>
+</main>
+</body>
+</html>

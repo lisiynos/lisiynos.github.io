@@ -21,6 +21,7 @@ import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 SESSIONS = ["s1", "s2", "s3", "s4", "s5", "s6"]
+BOOKS = {"rust": "От первой программы до своей таблицы результатов олимпиады."}
 HEADING = re.compile(r"<(h[1-3])(\s[^>]*)?>(.*?)</\1>", re.S | re.I)
 TAGS = re.compile(r"<[^>]+>")
 ID_ATTR = re.compile(r'\sid="([^"]+)"')
@@ -40,7 +41,7 @@ ALGORITHMS = [
     {"id": "heap", "name": "Пирамидальная сортировка (HeapSort)", "category": "Сортировки", "complexity": "O(n log n)",
      "pages": [("s1/sort.html", "HeapSort")]},
     {"id": "binsearch", "name": "Двоичный поиск", "category": "Поиск", "complexity": "O(log n)",
-     "pages": [("s1/binsearch.html", "Двоичный")]},
+     "pages": [("s1/binsearch.html", "Двоичный"), ("rust/search.html", "Двоичный поиск первой")]},
     {"id": "stack-queue", "name": "Стек и очередь на массиве", "category": "Структуры данных", "complexity": "O(1) на операцию",
      "pages": [("s1/data_structures.html", "Реализация Стека и Очереди")]},
     {"id": "kmp", "name": "Поиск подстроки: алгоритм КМП", "category": "Строки", "complexity": "O(n + m)",
@@ -150,6 +151,7 @@ CATEGORY_ORDER = ["Сортировки", "Поиск", "Структуры да
 VIZ = [
     ("s1/sort.html", "Сортировка подсчётом", "sort"),
     ("s1/binsearch.html", "Реализация на Delphi", "binsearch"),
+    ("rust/search.html", "Почему цикл не пропускает повторы", "lower-bound"),
     ("s1/graph_alg_py.html", "Обход вершин графа", "graph"),
     ("s1/graph_alg.html", "Обход вершин графа", "graph"),
     ("s1/long_ar.html", "Оценка времени и точности", "fft"),
@@ -213,9 +215,10 @@ def add_anchor(text, pattern):
 
 
 def plan_pages(session):
-    """Lessons of one session in the order of its plan table, without duplicates."""
+    """Lessons in the order of the session plan or book contents, without duplicates."""
     index = ROOT / session / "index.html"
-    plan = re.search(r'<table id="plan".*?</table>', index.read_text(encoding="utf-8"), re.S)
+    pattern = r'<nav id="chapters".*?</nav>' if session in BOOKS else r'<table id="plan".*?</table>'
+    plan = re.search(pattern, index.read_text(encoding="utf-8"), re.S)
     pages = []
     for href in re.findall(r'href="([^"#]+)"', plan.group(0) if plan else ""):
         target = posixpath.normpath(posixpath.join(session, href))
@@ -235,7 +238,7 @@ def page_title(rel):
 
 def build_navigation():
     navigation = {"sessions": {}, "pages": {}, "algorithms": [], "byPage": {}}
-    for session in SESSIONS:
+    for session in [*SESSIONS, *BOOKS]:
         pages = plan_pages(session)
         if not pages:
             continue
@@ -311,8 +314,15 @@ def build_start_page(navigation):
             "в котором указано, где каждый алгоритм разобран.</p>",
             "<h2>Сессии</h2>", '<ol class="sessions">']
     for session, info in navigation["sessions"].items():
+        if session in BOOKS:
+            continue
         body.append(f'<li><a href="{session}/index.html">{html.escape(info["title"])}</a></li>')
-    body += ["</ol>", "<h2>Справочники</h2>", "<ul>",
+    body.append("</ol>")
+    for book, description in BOOKS.items():
+        title = html.escape(navigation["sessions"][book]["title"])
+        body.append(f'<p><strong><a href="{book}/index.html">{title}</a></strong> '
+                    f'{html.escape(description)}</p>')
+    body += ["<h2>Справочники</h2>", "<ul>",
              '<li><a href="algorithms.html">Каталог алгоритмов</a></li>',
              '<li><a href="tags.html">Теги</a></li>',
              '<li><a href="about/about.html">О курсе</a></li>', "</ul>"]

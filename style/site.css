@@ -439,6 +439,23 @@ h4:hover .anchor,
   color: #556;
 }
 
+/* Keep the six example scores and the exclusive end together on narrow screens. */
+[data-viz="lower-bound"] .viz-input {
+  box-sizing: border-box;
+}
+
+@media (max-width: 32rem) {
+  [data-viz="lower-bound"] .viz-search {
+    gap: 3px;
+  }
+
+  [data-viz="lower-bound"] .viz-search-cell {
+    min-width: 2.2em;
+    padding-inline: 0;
+    font-size: 14px;
+  }
+}
+
 .viz-graph {
   display: block;
   width: 100%;

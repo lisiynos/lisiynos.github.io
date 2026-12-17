@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Строки и срезы · Учебник по Rust</title>
+    <link rel="stylesheet" href="../style/style.css">
+    <link rel="stylesheet" href="../style/site.css">
+    <link rel="stylesheet" href="book.css">
+    <script src="../js/site.js" defer></script>
+    <script src="book.js" defer></script>
+</head>
+<body class="rust-book">
+<main id="content">
+<h1>5. Строки и срезы</h1>
+<ul class="tags"><li><a href="../tags.html?tag=Rust">Rust</a></li></ul>
+<p class="lead">Для табло нужно извлечь имя из строки протокола. В имени «Мира» четыре буквы, а вызов <code>"Мира".len()</code> возвращает восемь. Что именно посчитал Rust? Начнём со срезов чисел и посмотрим, что меняется при работе с текстом.</p>
+
+<h2>Срез массива &amp;[T]</h2>
+<p>Участник отправил четыре решения. Посчитаем, сколько раз он получил 100 баллов за весь тур и сколько раз за последние две попытки. Можно было бы передать функции массив, начальную позицию и длину. Срез уже хранит всё нужное для доступа к выбранной части массива.</p>
+<p><strong>Подсчёт полных решений на Rust</strong></p>
+<pre><code class="language-rust">fn perfect(scores: &amp;[u8]) -&gt; usize {
+    let mut count = 0;
+    for &amp;score in scores {
+        if score == 100 {
+            count += 1;
+        }
+    }
+    count
+}
+
+fn main() {
+    let attempts = [100, 60, 80, 100];
+    println!("{}", perfect(&amp;attempts));
+    println!("{}", perfect(&amp;attempts[2..]));
+    println!("{}", perfect(&amp;attempts[1..3]));
+}</code></pre>
+<p>Получатся три строки с числами <samp>2</samp>, <samp>1</samp> и <samp>0</samp>. Индексы начинаются с нуля. Диапазон <code>1..3</code> включает позиции 1 и 2. Правая граница указывает на первый элемент за срезом. Если её опустить, срез продолжается до конца массива. Если опустить левую границу, отсчёт пойдёт с нуля.</p>
+<p>В типе массива <code>[u8; 4]</code> записана длина. В типе ссылки на срез <code>&amp;[T]</code> указывают только тип элемента <code>T</code>, в нашем примере это <code>u8</code>. Сама ссылка хранит адрес начала и количество элементов. Длину можно узнать через <code>scores.len()</code>. При вызове <code>perfect(&amp;attempts)</code> Rust превращает ссылку на массив в ссылку на срез. Элементы остаются в массиве.</p>
+<p>При обходе среза цикл получает ссылки <code>&amp;u8</code>. Образец <code>&amp;score</code> в заголовке цикла разбирает такую ссылку и связывает имя <code>score</code> с копией числа. Для изменения исходных значений понадобился бы параметр <code>&amp;mut [u8]</code>.</p>
+<p>Попробуйте <code>&amp;attempts[4..4]</code>. Пустой срез вполне допустим, цикл выполнится ноль раз. Выход за границу массива при построении среза через квадратные скобки вызовет панику. Если границы пришли от пользователя, безопаснее запросить <code>attempts.get(2..7)</code>. Этот вызов вернёт <code>None</code>, сигнал об отсутствии такого участка.</p>
+
+<h2>Кто владеет текстом — String и &amp;str</h2>
+<p>Строка <code>String</code> владеет буфером байтов в кодировке UTF-8. Его можно наращивать. Ссылка <code>&amp;str</code> позволяет читать весь текст или его часть. Строковый литерал вроде <code>"Лев"</code> уже имеет тип <code>&amp;str</code>, его байты встроены в программу.</p>
+<p><strong>Подготовка подписи на Rust</strong></p>
+<pre><code class="language-rust">fn label(name: &amp;str, score: u8) -&gt; String {
+    format!("{} — {score}", name.trim())
+}
+
+fn main() {
+    let mut buffer = String::from("  Мир");
+    buffer.push('а');
+    buffer.push_str("  ");
+    let name = buffer.trim();
+    println!("[{name}]");
+
+    let row = label(&amp;buffer, 80);
+    buffer.clear();
+    println!("{row}");
+    println!("{}", label("Лев", 90));
+}</code></pre>
+<p>Вывод начинается с <samp>[Мира]</samp>. Затем идут <samp>Мира — 80</samp> и <samp>Лев — 90</samp>. Вызов <code>push</code> добавляет один <code>char</code> в одинарных кавычках, <code>push_str</code> дописывает содержимое строкового среза. Метод <code>trim</code> пропускает пробельные символы по краям и возвращает заимствованный участок исходного текста. Сам буфер сохраняет пробелы.</p>
+<p>Функция <code>label</code> только читает имя. С параметром <code>&amp;str</code> ей подходят и литерал, и ссылка на <code>String</code>, и результат <code>trim()</code>. Макрос <code>format!</code> собирает отдельную строку, поэтому <code>row</code> можно печатать даже после очистки буфера. Если нужна собственная копия одного среза, подойдёт <code>name.to_owned()</code>.</p>
+<p>Перенесите первый <code>println!</code> ниже <code>buffer.clear()</code>. Компилятор сообщит о конфликте заимствований (E0502). Срез <code>name</code> ещё понадобится для печати, а очистка требует исключительного доступа к тому же буферу. В исходной программе последнее чтение <code>name</code> происходит до очистки.</p>
+
+<h2>Байты UTF-8 и символы char</h2>
+<p>Тип <code>char</code> представляет одно скалярное значение Unicode. Переменная этого типа занимает четыре байта. При записи в строку UTF-8 то же значение займёт от одного до четырёх байтов. Проследим за смещениями на примере имени с номером команды.</p>
+<p><strong>Границы символов на Rust</strong></p>
+<pre><code class="language-rust">fn main() {
+    let tag = "Мира7";
+    println!("{} {}", tag.len(), tag.chars().count());
+    for (offset, ch) in tag.char_indices() {
+        println!("{offset} {ch}");
+    }
+    println!("{:?}", tag.get(..4));
+    println!("{:?}", tag.get(..3));
+}</code></pre>
+<p>Первая строка — <samp>9 5</samp>. Каждая из четырёх кириллических букв занимает два байта, а цифра <code>7</code> занимает один. Метод <code>char_indices</code> выдаёт пары из байтового смещения и самого символа. Скобки в <code>(offset, ch)</code> распределяют значения пары по двум переменным.</p>
+<table>
+    <thead><tr><th scope="col">Символ</th><th scope="col">М</th><th scope="col">и</th><th scope="col">р</th><th scope="col">а</th><th scope="col">7</th></tr></thead>
+    <tbody><tr><th scope="row">Начало в байтах</th><td>0</td><td>2</td><td>4</td><td>6</td><td>8</td></tr></tbody>
+</table>
+<p>В строковом срезе обе границы должны попадать на начало символа или конец строки. Позиция 4 годится, поэтому <code>get(..4)</code> вернёт <samp>Some("Ми")</samp>. Позиция 3 разрезала бы букву «и», и <code>get(..3)</code> вернёт <samp>None</samp>. Запись <code>&amp;tag[..3]</code> привела бы к панике. Индексацию одним числом <code>tag[0]</code> Rust вовсе не разрешает. Для работы с отдельными байтами есть <code>tag.as_bytes()</code>.</p>
+<p>Длину в байтах строка уже знает. Подсчёт <code>chars().count()</code> требует просмотра текста. При этом даже число <code>char</code> может отличаться от числа видимых знаков. Например, в <code>"а\u{301}"</code> отдельный знак ударения следует за буквой. Для подсчёта таких сочетаний как одного знака нужна разбивка на графемы.</p>
+
+<h2>Поля протокола и split_whitespace</h2>
+<p>Фиксированная ширина имени нам вообще не нужна. Пусть имя состоит из одного слова, а балл отделяется любым количеством пробельных символов. Метод <code>lines</code> выдаёт строки по очереди, а <code>split_whitespace</code> выделяет в каждой непустые слова.</p>
+<p><strong>Чтение полей на Rust</strong></p>
+<pre><code class="language-rust">fn main() {
+    let log = "Мира  80\n  Лев\t90\n";
+    for line in log.lines() {
+        for field in line.split_whitespace() {
+            print!("[{field}]");
+        }
+        println!();
+    }
+}</code></pre>
+<p>На первой строке вы увидите <samp>[Мира][80]</samp>, на второй — <samp>[Лев][90]</samp>. Символ <code>\t</code> задаёт табуляцию, <code>\n</code> завершает строку. И <code>line</code>, и <code>field</code> ссылаются на участки <code>log</code>. Все поля пока имеют тип <code>&amp;str</code>, даже <code>"90"</code>. Преобразование в число и сообщения о неверных данных разберём в главе 9.</p>
+
+<h2>Практика</h2>
+<p><strong>1. Исправьте порядок попыток.</strong> В массиве <code>[60, 100, 80, 90]</code> перепутаны вторая и третья записи. Напишите функцию, которая перевернёт переданный ей участок на месте. Проверьте её также на пустом участке.</p>
+<details class="solution">
+    <summary>Разбор изменения среза</summary>
+    <p>Передайте участок по изменяемой ссылке. Метод <code>reverse</code> меняет пары элементов от краёв к центру. В пустом срезе пар нет.</p>
+    <p><strong>Решение на Rust</strong></p>
+    <pre><code class="language-rust">fn correct(part: &amp;mut [u8]) {
+    part.reverse();
+}
+
+fn main() {
+    let mut scores = [60, 100, 80, 90];
+    correct(&amp;mut scores[1..3]);
+    correct(&amp;mut scores[..0]);
+    println!("{scores:?}");
+}</code></pre>
+    <p>После обоих вызовов в исходном массиве лежит <samp>[60, 80, 100, 90]</samp>.</p>
+</details>
+<p><strong>2. Сократите имя.</strong> Напишите функцию <code>short(name: &amp;str) -&gt; &amp;str</code>, которая возвращает первые три <code>char</code> без копирования. Если имя короче, верните его целиком. Проверьте <code>"Мира"</code>, <code>"Jo"</code> и пустую строку.</p>
+<details class="solution">
+    <summary>Разбор поиска правой границы</summary>
+    <p>Правой границей служит начало четвёртого символа. Прибавляйте длину каждого пройденного символа в байтах. Если четвёртый символ не встретился, срез закончится ровно на границе строки.</p>
+    <p><strong>Решение на Rust</strong></p>
+    <pre><code class="language-rust">fn short(name: &amp;str) -&gt; &amp;str {
+    let mut end = 0;
+    for ch in name.chars().take(3) {
+        end += ch.len_utf8();
+    }
+    &amp;name[..end]
+}
+
+fn main() {
+    for name in ["Мира", "Jo", ""] {
+        println!("[{}]", short(name));
+    }
+}</code></pre>
+    <p>Метод <code>take(3)</code> ограничивает обход тремя элементами. Получатся <samp>[Мир]</samp>, <samp>[Jo]</samp> и <samp>[]</samp>. Для «Мир» мы прошли шесть байтов. Срез заимствует их у исходной строки.</p>
+</details>
+
+<p class="reading">Подробнее о <a href="https://doc.rust-lang.org/book/ch04-03-slices.html">срезах</a> и <a href="https://doc.rust-lang.org/book/ch08-02-strings.html">строках UTF-8</a> читайте в The Rust Programming Language. В справочнике <a href="https://doc.rust-lang.org/std/primitive.str.html">str</a> собраны методы для работы с текстом.</p>
+</main>
+</body>
+</html>

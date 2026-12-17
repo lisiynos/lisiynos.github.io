@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Трейты и обобщения · Учебник по Rust</title>
+    <link rel="stylesheet" href="../style/style.css">
+    <link rel="stylesheet" href="../style/site.css">
+    <link rel="stylesheet" href="book.css">
+    <script src="../js/site.js" defer></script>
+    <script src="book.js" defer></script>
+</head>
+<body class="rust-book">
+<main id="content">
+<h1>10. Трейты и обобщения</h1>
+<ul class="tags"><li><a href="../tags.html?tag=Rust">Rust</a></li></ul>
+<p class="lead">Для одной задачи достаточно хранить балл в <code>u8</code>. Сумма за десять задач может достигать 1000, поэтому для неё выберем <code>u16</code>. Как один раз написать функцию выбора лучшего результата и применять её к обоим типам?</p>
+
+<h2>Параметр типа и ограничение Ord</h2>
+<p>Сравните заголовки <code>fn best(scores: &amp;[u8]) -&gt; Option&lt;&amp;u8&gt;</code> и <code>fn best(scores: &amp;[u16]) -&gt; Option&lt;&amp;u16&gt;</code>. Меняется только тип элемента. Заменим его на параметр <code>T</code> и объявим этот параметр в угловых скобках после имени функции.</p>
+<p><strong>Обобщённая функция на Rust</strong></p>
+<pre><code class="language-rust">fn best&lt;T: Ord&gt;(scores: &amp;[T]) -&gt; Option&lt;&amp;T&gt; {
+    scores.iter().max()
+}
+
+fn main() {
+    let attempts = [80_u8, 95, 60];
+    let totals = [770_u16, 910, 815];
+    println!("{:?}", best(&amp;attempts));
+    println!("{:?}", best(&amp;totals));
+    println!("{:?}", best::&lt;u8&gt;(&amp;[]));
+}</code></pre>
+<p>Программа напечатает <samp>Some(95)</samp>, <samp>Some(910)</samp> и <samp>None</samp>. В первых двух вызовах компилятор выводит <code>T</code> по типу массива. Пустой массив подсказки не даёт, поэтому в последнем вызове мы указали тип явно. Итератор выдаёт ссылки, и функция сохраняет эту возможность работать без копирования элементов. Ограничений <code>Copy</code> или <code>Clone</code> ей не нужно.</p>
+<p><strong>Трейт</strong> описывает поведение, которое тип может реализовать. Запись <code>T: Ord</code> требует, чтобы для любых двух значений одного типа <code>T</code> был определён полный порядок. Этого достаточно для поиска максимума. Ограничение можно перенести из угловых скобок в конец заголовка функции, записав <code>where T: Ord</code> перед открывающей фигурной скобкой.</p>
+<p>Удалите <code>: Ord</code> и выполните <code>cargo check</code>. Компилятор проверяет тело для всех допустимых <code>T</code>, поэтому укажет на <code>max()</code> даже при вызовах только с целыми числами. Верните ограничение и попробуйте <code>best(&amp;[1.0_f64, 2.0])</code>. У <code>f64</code> есть частичный порядок <code>PartialOrd</code>. Значение <code>NaN</code> несравнимо даже с самим собой при обычном сравнении, поэтому <code>f64</code> не реализует <code>Ord</code>.</p>
+
+<h2>Собственный трейт и методы по умолчанию</h2>
+<p>Сейчас в зачёт идёт лучшая попытка. Судьи хотят узнать, что изменилось бы, если бы засчитывали только последнюю. Выделим общее действие в трейт <code>Scoring</code>. Каждое правило получает срез баллов в хронологическом порядке и возвращает зачётный балл либо <code>None</code>, если попыток нет.</p>
+<p><strong>Два правила подсчёта на Rust</strong></p>
+<pre><code class="language-rust">trait Scoring {
+    fn score(&amp;self, attempts: &amp;[u8]) -&gt; Option&lt;u8&gt;;
+
+    fn passed(&amp;self, attempts: &amp;[u8]) -&gt; bool {
+        self.score(attempts).is_some_and(|n| n &gt;= 80)
+    }
+}
+
+struct Best;
+struct Last;
+
+impl Scoring for Best {
+    fn score(&amp;self, attempts: &amp;[u8]) -&gt; Option&lt;u8&gt; {
+        attempts.iter().copied().max()
+    }
+}
+
+impl Scoring for Last {
+    fn score(&amp;self, attempts: &amp;[u8]) -&gt; Option&lt;u8&gt; {
+        attempts.last().copied()
+    }
+}
+
+fn report(rule: &amp;impl Scoring, attempts: &amp;[u8]) {
+    println!("{:?} {}", rule.score(attempts), rule.passed(attempts));
+}
+
+fn main() {
+    let attempts = [80, 95, 60];
+    report(&amp;Best, &amp;attempts);
+    report(&amp;Last, &amp;attempts);
+    report(&amp;Best, &amp;[]);
+}</code></pre>
+<p>У структур <code>Best</code> и <code>Last</code> нет полей. Их различают по типу. В блоке <code>impl Scoring for Best</code> метод <code>score</code> обязателен, поскольку в трейте у него есть только заголовок. У <code>passed</code> уже есть тело. Его можно переопределить, но здесь обоим правилам подходит один порог.</p>
+<p>Для лучшей попытки получится <samp>Some(95) true</samp>, для последней <samp>Some(60) false</samp>. В третьей строке будет <samp>None false</samp>. Метод <code>is_some_and</code> вызывает замыкание только при наличии значения. Если изменить порог на ноль, участник без попыток всё равно не пройдёт.</p>
+
+<h2>Когда выбирать impl Trait, а когда dyn Trait</h2>
+<p>В параметре функции <code>&amp;impl Scoring</code> означает ссылку на некоторый конкретный тип, реализующий трейт. Здесь заголовок можно переписать как <code>fn report&lt;R: Scoring&gt;(rule: &amp;R, attempts: &amp;[u8])</code>. Для разных типов компилятор может создать разные версии функции. Такая подстановка конкретных типов называется <em>мономорфизацией</em>.</p>
+<p>Представьте, что судья отмечает правила в меню, а мы в цикле строим отчёт для каждого выбранного правила. В массиве <code>[Best, Last]</code> оказались бы значения разных типов. В таком случае удобен массив ссылок на объекты трейта. Измените в примере параметр функции на <code>rule: &amp;dyn Scoring</code>, а три вызова в <code>main</code> замените двумя строками.</p>
+<ol>
+    <li><code>let rules: [&amp;dyn Scoring; 2] = [&amp;Best, &amp;Last];</code></li>
+    <li><code>for rule in rules { report(rule, &amp;attempts); }</code></li>
+</ol>
+<p>Теперь обе ссылки имеют одинаковый тип. При вызове метода программа выбирает реализацию по таблице методов, связанной со ссылкой. Это <em>динамическая диспетчеризация</em>. У неё есть ограничения. Например, если бы обязательный метод <code>score</code> имел собственный параметр типа, вызвать его через такой объект трейта было бы нельзя.</p>
+<p>В позиции результата <code>-&gt; impl Scoring</code> означает, что функция сама выбирает один конкретный тип и скрывает его от вызывающего кода. Вернуть из одной ветви <code>Best</code>, а из другой <code>Last</code> с такой сигнатурой не получится. Для закрытого набора вариантов подойдёт и обычное перечисление.</p>
+
+<h2>Стандартные трейты From, Display и Error</h2>
+<p>Вернёмся к <a href="errors.html">ошибкам протокола</a>. Вместо потери сведений об ошибке сохраним исходный <code>ParseIntError</code> внутри своего типа. Тогда оператор <code>?</code> сможет выполнить преобразование через нашу реализацию <code>From</code>.</p>
+<p><strong>Тип ошибки на Rust</strong></p>
+<pre><code class="language-rust">use std::fmt;
+use std::num::ParseIntError;
+
+#[derive(Debug)]
+enum ScoreError {
+    Number(ParseIntError),
+    Range(i32),
+}
+
+impl From&lt;ParseIntError&gt; for ScoreError {
+    fn from(error: ParseIntError) -&gt; Self {
+        Self::Number(error)
+    }
+}
+
+impl fmt::Display for ScoreError {
+    fn fmt(&amp;self, f: &amp;mut fmt::Formatter&lt;'_&gt;) -&gt; fmt::Result {
+        match self {
+            Self::Number(e) =&gt; write!(f, "Ошибка чтения числа ({e})"),
+            Self::Range(n) =&gt; write!(f, "Балл {n} вне диапазона 0..=100"),
+        }
+    }
+}
+
+impl std::error::Error for ScoreError {}
+
+fn score(raw: &amp;str) -&gt; Result&lt;i32, ScoreError&gt; {
+    let n = raw.parse::&lt;i32&gt;()?;
+    if (0..=100).contains(&amp;n) {
+        Ok(n)
+    } else {
+        Err(ScoreError::Range(n))
+    }
+}
+
+fn main() {
+    for raw in ["80", "101"] {
+        match score(raw) {
+            Ok(n) =&gt; println!("Принято {n}"),
+            Err(e) =&gt; println!("{e}"),
+        }
+    }
+}</code></pre>
+<p>Внутри этих реализаций <code>Self</code> означает <code>ScoreError</code>. Метод <code>from</code> всегда создаёт значение целевого типа. Для преобразования, которое может завершиться ошибкой, есть другой трейт — <a href="https://doc.rust-lang.org/std/convert/trait.TryFrom.html">TryFrom</a>.</p>
+<p>Атрибут <code>#[derive(Debug)]</code> просит компилятор построить отладочное представление для <code>{:?}</code>. Реализация <code>Display</code> управляет текстом для <code>{}</code>. Макрос <code>write!</code> пишет в переданный объект форматирования. Обозначение <code>'_</code> в типе <code>Formatter</code> поручает компилятору вывести <a href="lifetimes.html">время жизни</a>. Так на экране появляются <samp>Принято 80</samp> и <samp>Балл 101 вне диапазона 0..=100</samp>.</p>
+<p>Трейт <code>Error</code> требует <code>Debug</code> и <code>Display</code>. У всех собственных методов <code>Error</code> есть реализации по умолчанию, поэтому пустой блок допустим. Если библиотеке важно показывать цепочку причин, можно дополнительно реализовать <code>source</code> и вернуть для варианта <code>Number</code> ссылку на исходную ошибку.</p>
+
+<h2>Практика</h2>
+<p><strong>1. Только полные решения.</strong> Добавьте к <code>Scoring</code> правило <code>Full</code>. Оно должно вернуть <code>Some(100)</code>, если есть хотя бы одна сотня, <code>Some(0)</code> при других непустых наборах и <code>None</code> для пустого среза.</p>
+<details class="solution">
+    <summary>Разбор нового правила</summary>
+    <p>Объявите <code>struct Full;</code> и скопируйте реализацию <code>Scoring</code> для <code>Best</code>, изменив тип на <code>Full</code>. Замените тело метода на <code>attempts.first().map(|_| if attempts.contains(&amp;100) { 100 } else { 0 })</code>. Метод <code>first</code> сохраняет отсутствие попыток. Для <code>[100, 60]</code>, <code>[95]</code> и <code>[]</code> вызовы <code>report(&amp;Full, ...)</code> выдадут соответственно <samp>Some(100) true</samp>, <samp>Some(0) false</samp> и <samp>None false</samp>.</p>
+</details>
+<p><strong>2. Разные типы аргументов.</strong> Можно ли вызвать <code>compare(&amp;Best, &amp;Last)</code>, если функция объявлена как <code>fn compare&lt;R: Scoring&gt;(a: &amp;R, b: &amp;R)</code>? Измените заголовок так, чтобы вызов стал допустим.</p>
+<details class="solution">
+    <summary>Разбор ограничений на типы</summary>
+    <p>Оба вхождения <code>R</code> обозначают один и тот же тип. Укажите два независимых параметра <code>fn compare&lt;A: Scoring, B: Scoring&gt;(a: &amp;A, b: &amp;B)</code>. Ещё один вариант записи — <code>fn compare(a: &amp;impl Scoring, b: &amp;impl Scoring)</code>. Здесь каждое вхождение <code>impl Scoring</code> вводит отдельный параметр.</p>
+</details>
+
+<p class="reading">Подробнее в главах об <a href="https://doc.rust-lang.org/book/ch10-01-syntax.html">обобщённых типах</a> и <a href="https://doc.rust-lang.org/book/ch10-02-traits.html">трейтах</a>, в справочнике об <a href="https://doc.rust-lang.org/reference/types/trait-object.html">объектах трейтов</a> и в документации <a href="https://doc.rust-lang.org/std/convert/trait.From.html">From</a> и <a href="https://doc.rust-lang.org/std/error/trait.Error.html">Error</a>.</p>
+</main>
+</body>
+</html>

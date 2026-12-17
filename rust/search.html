@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Быстрый подсчёт призёров · Учебник по Rust</title>
+    <link rel="stylesheet" href="../style/style.css">
+    <link rel="stylesheet" href="../style/site.css">
+    <link rel="stylesheet" href="book.css">
+    <script src="../js/site.js" defer></script>
+    <script src="book.js" defer></script>
+    <script src="../js/viz.js" defer></script>
+</head>
+<body class="rust-book">
+<main id="content">
+<h1>17. Быстрый подсчёт призёров</h1>
+<ul class="tags"><li><a href="../tags.html?tag=Rust">Rust</a></li></ul>
+<p class="lead">Жюри выбирает проходной балл. Сколько человек получат диплом при пороге 80? А при 81? У нас уже есть лучший результат каждого участника. Подготовим данные один раз, чтобы отвечать на вопросы без повторного обхода всего списка.</p>
+
+<h2>Когда достаточно одного прохода</h2>
+<p>Призёр получает не меньше заданного числа баллов. Участники с одинаковым результатом должны попасть в одну группу. Для единственного запроса проще всего пройти по результатам и подсчитать подходящие.</p>
+<p><strong>Линейный подсчёт на Rust</strong></p>
+<pre><code class="language-rust">fn count(scores: &amp;[u8], threshold: u8) -&gt; usize {
+    scores.iter().filter(|&amp;&amp;s| s &gt;= threshold).count()
+}
+
+fn main() {
+    let scores = [80, 60, 100, 0, 95, 80];
+    println!("{}", count(&amp;scores, 80));
+    println!("{}", count(&amp;scores, 81));
+}</code></pre>
+<p>При пороге 80 проходят четверо. При 81 остаются двое. Изменение порога всего на единицу исключило обоих участников с результатом 80. Для каждого из <var>q</var> запросов программа просматривает все <var>n</var> элементов, то есть делает <var>n · q</var> сравнений с порогом.</p>
+
+<h2 id="двоичный-поиск-первой-подходящей-позиции">Двоичный поиск первой подходящей позиции</h2>
+<p>Отсортируем баллы по возрастанию. Тогда условие <code>score &lt; 80</code> выполняется сначала для всех элементов слева и перестаёт выполняться в одной точке. Эта точка и есть число участников, которые не проходят.</p>
+<table>
+    <tbody>
+        <tr><th scope="row">Индекс</th><td>0</td><td>1</td><td>2</td><td>3</td><td>4</td><td>5</td></tr>
+        <tr><th scope="row">Балл</th><td>0</td><td>60</td><td><strong>80</strong></td><td>80</td><td>95</td><td>100</td></tr>
+        <tr><th scope="row">Балл &lt; 80</th><td>да</td><td>да</td><td>нет</td><td>нет</td><td>нет</td><td>нет</td></tr>
+    </tbody>
+</table>
+<p>Метод <code>binary_search(&amp;80)</code> может вернуть индекс любого из двух совпадений. Нам нужна именно первая позиция со значением не меньше порога, даже если такого балла в списке нет. Эту операцию также называют <em>lower bound</em>.</p>
+<p>Проследите, как сужается область поиска. После исходного примера введите порог 81, затем 101. В последнем случае правильная граница находится сразу за концом среза.</p>
+<div class="viz" data-viz="lower-bound"></div>
+
+<h2>Почему цикл не пропускает повторы</h2>
+<p>Будем хранить две границы. Левее <code>lo</code> все баллы строго меньше порога. С позиции <code>hi</code> и правее все баллы уже подходят. Это утверждение называется <em>инвариантом</em>. Сначала обе известные части пусты, а непроверенная часть занимает полуинтервал <code>[0, len)</code>.</p>
+<p><strong>Поиск границы на Rust</strong></p>
+<pre><code class="language-rust">fn lower_bound(scores: &amp;[u8], threshold: u8) -&gt; usize {
+    let mut lo = 0;
+    let mut hi = scores.len();
+
+    while lo &lt; hi {
+        let mid = lo + (hi - lo) / 2;
+        if scores[mid] &lt; threshold {
+            lo = mid + 1;
+        } else {
+            hi = mid;
+        }
+    }
+    lo
+}
+
+fn main() {
+    let scores = [0, 60, 80, 80, 95, 100];
+    let start = lower_bound(&amp;scores, 80);
+    println!("Граница {start}, призёров {}", scores.len() - start);
+}</code></pre>
+<p>На первом шаге <code>mid = 3</code>. Там стоит 80. Отсюда и правее все проходят, поэтому заменяем <code>hi</code> на 3. На втором шаге <code>mid = 1</code>. Балл 60 слишком мал, как и все значения левее, поэтому <code>lo = 2</code>. Последняя проверка позиции 2 сдвигает <code>hi</code> к 2. Получаем <samp>Граница 2, призёров 4</samp>.</p>
+<p>В обеих ветвях сохраняется инвариант, а непроверенная часть уменьшается хотя бы вдвое. Когда <code>lo == hi</code>, между известными частями не остаётся ни одного элемента. Полученная граница может равняться длине среза. Вычитать её из длины можно, обращаться по такому индексу нельзя. Для пустого среза тело цикла не выполняется и результат равен нулю.</p>
+
+<h2>Готовая операция partition_point</h2>
+<p>Стандартная библиотека ищет такую границу методом <code>partition_point</code>. Он принимает условие, которое должно давать сначала только <code>true</code>, затем только <code>false</code>. Если это требование нарушить, ответ нельзя использовать. Здесь порядок обеспечит сортировка.</p>
+<p><strong>Серия запросов с проверкой на Rust</strong></p>
+<pre><code class="language-rust">fn winners(sorted: &amp;[u8], threshold: u8) -&gt; usize {
+    let start = sorted.partition_point(|&amp;s| s &lt; threshold);
+    sorted.len() - start
+}
+
+fn main() {
+    let mut scores = [80, 60, 100, 0, 95, 80];
+    scores.sort_unstable();
+
+    for t in 0..=101 {
+        let expected = scores.iter().filter(|&amp;&amp;s| s &gt;= t).count();
+        assert_eq!(winners(&amp;scores, t), expected);
+    }
+    for t in [0, 80, 81, 101] {
+        println!("{t} → {}", winners(&amp;scores, t));
+    }
+}</code></pre>
+<p>Программа проверит все 102 порога и выведет ответы 6, 4, 2 и 0. <code>sort_unstable</code> может менять взаимный порядок равных элементов, что для списка чисел несущественно. Сортировка занимает <code>O(n log n)</code>, отдельный запрос — <code>O(log n)</code>. Проверочный цикл с медленным подсчётом нужен только для сверки.</p>
+
+<h2>Практика</h2>
+<p><strong>1. Ровно 80.</strong> Сколько участников получили ровно заданный балл? Используйте два поиска, не прибавляя единицу к порогу.</p>
+<details class="solution">
+    <summary>Левая и правая границы</summary>
+    <p>Пусть <code>let left = sorted.partition_point(|&amp;s| s &lt; t);</code> и <code>let right = sorted.partition_point(|&amp;s| s &lt;= t);</code>. Тогда <code>right - left</code> равно количеству совпадений. Для 80 получим <code>4 - 2 = 2</code>, а для 81 границы совпадут. Результат останется корректным и при <code>t = u8::MAX</code>.</p>
+</details>
+<p><strong>2. Маленькая шкала.</strong> Если баллы всегда целые от 0 до 100, можно ли отвечать на каждый запрос за постоянное время без сортировки?</p>
+<details class="solution">
+    <summary>Таблица накопленных частот</summary>
+    <p>Сначала подсчитайте, сколько раз встретился каждый балл. Затем двигайтесь от 100 к 0. Прибавляя к числу участников с баллом <code>s</code> уже известное количество с баллами от <code>s + 1</code>, получим ответ для порога <code>s</code>. Ячейку 101 оставим нулевой.</p>
+    <p><strong>Решение на Rust</strong></p>
+<pre><code class="language-rust">fn totals(scores: &amp;[u8]) -&gt; [usize; 102] {
+    let mut counts = [0; 102];
+    for &amp;s in scores {
+        assert!(s &lt;= 100);
+        counts[usize::from(s)] += 1;
+    }
+    for s in (0..=100).rev() {
+        counts[s] += counts[s + 1];
+    }
+    counts
+}
+
+fn main() {
+    let answers = totals(&amp;[80, 60, 100, 0, 95, 80]);
+    println!("{} {}", answers[80], answers[81]);
+}</code></pre>
+    <p>Вывод — <samp>4 2</samp>. Подготовка требует <code>O(n + k)</code> времени и <code>O(k)</code> памяти для шкалы из <var>k</var> баллов. При шкале до миллиарда такой массив станет слишком большим. Сортировка и двоичный поиск от размера шкалы не зависят.</p>
+</details>
+<p class="reading">Для повторения пригодятся <a href="../s1/binsearch.html">урок курса о двоичном поиске</a> и документация <a href="https://doc.rust-lang.org/std/primitive.slice.html#method.partition_point">slice::partition_point</a>.</p>
+</main>
+</body>
+</html>

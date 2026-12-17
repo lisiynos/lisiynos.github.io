@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Итераторы и замыкания · Учебник по Rust</title>
+    <link rel="stylesheet" href="../style/style.css">
+    <link rel="stylesheet" href="../style/site.css">
+    <link rel="stylesheet" href="book.css">
+    <script src="../js/site.js" defer></script>
+    <script src="book.js" defer></script>
+</head>
+<body class="rust-book">
+<main id="content">
+<h1>8. Итераторы и замыкания</h1>
+<ul class="tags"><li><a href="../tags.html?tag=Rust">Rust</a></li></ul>
+<p class="lead">Жюри хочет узнать, в какой попытке Мира впервые набрала хотя бы 80 баллов. Если подходящая попытка уже найдена, зачем просматривать остальные? Проследим, как итератор выдаёт элементы по запросу и как замыкание задаёт условие отбора.</p>
+
+<h2>Что делает next и как устроен for</h2>
+<p>Итератор хранит состояние обхода. Его метод <code>next()</code> возвращает <code>Some</code> с очередным элементом или <code>None</code>, когда элементов больше нет. Заглянем внутрь уже знакомого <code>split_whitespace()</code>.</p>
+<p><strong>Разбор одной строки на Rust</strong></p>
+<pre><code class="language-rust">fn main() {
+    let mut fields = "Мира 80".split_whitespace();
+    println!("{:?}", fields.next());
+    println!("{:?}", fields.next());
+    println!("{:?}", fields.next());
+}</code></pre>
+<p>Порядок вывода — <samp>Some("Мира")</samp>, <samp>Some("80")</samp>, <samp>None</samp>. Мы указали <code>mut</code>, потому что при чтении поля меняется позиция внутри итератора. Сама строка остаётся прежней. По правилам протокола в строке должно быть ровно два поля. Третий вызов помогает обнаружить лишнее слово.</p>
+<p>Цикл <code>for</code> получает итератор из выражения после <code>in</code>, вызывает <code>next()</code> и разбирает <code>Some</code> на каждом шаге. Первый <code>None</code> завершает цикл. Попробуйте оставить только первый вызов <code>fields.next()</code>, а затем выполнить <code>for field in fields { println!("{field}"); }</code>. Цикл продолжит обход с текущей позиции и выведет только <samp>80</samp>.</p>
+
+<h2>Три способа обойти вектор</h2>
+<p>Выбор итератора связан с владением. Возьмём <code>scores</code> типа <code>Vec&lt;u8&gt;</code>. Сначала найдём рекорд, затем прибавим к каждому результату по одному баллу за пересмотренный тест, сохранив верхнюю границу 100. В конце отдадим вектор для подсчёта суммы.</p>
+<p><strong>Чтение, изменение и передача элементов на Rust</strong></p>
+<pre><code class="language-rust">fn main() {
+    let mut scores: Vec&lt;u8&gt; = vec![60, 80, 100];
+    let best = scores.iter().copied().max();
+    println!("{best:?}");
+
+    for score in &amp;mut scores {
+        *score = (*score + 1).min(100);
+    }
+    println!("{scores:?}");
+
+    let total: u64 = scores.into_iter().map(u64::from).sum();
+    println!("{total}");
+}</code></pre>
+<ul>
+    <li><code>scores.iter()</code> выдаёт <code>&amp;u8</code>. Адаптер <code>copied()</code> копирует каждое число из ссылки по мере обхода. Метод <code>max()</code> выбирает максимум и даёт <samp>Some(100)</samp>. Для пустой последовательности он вернул бы <code>None</code>.</li>
+    <li><code>scores.iter_mut()</code> выдаёт <code>&amp;mut u8</code>. В цикле по вектору запись <code>for score in &amp;mut scores</code> работает так же. После пересмотра получаем <samp>[61, 81, 100]</samp>. Здесь баллы заранее проверены и не превышают 100.</li>
+    <li><code>scores.into_iter()</code> забирает вектор и выдаёт <code>u8</code>. Метод <code>map</code> применяет к каждому числу функцию <code>u64::from</code>, чтобы сумма могла превысить 255. Метод <code>sum()</code> складывает числа. В нашем случае ответ <samp>242</samp>.</li>
+</ul>
+<p>Попробуйте вывести <code>scores.len()</code> после вычисления суммы. Компилятор сообщит о перемещении вектора. Если он вам ещё нужен, замените <code>scores.into_iter()</code> на <code>scores.iter().copied()</code>. Копируются маленькие числа, промежуточный вектор не создаётся.</p>
+
+<h2>Замыкание и захват переменных</h2>
+<p>Вернёмся к исходному вопросу. Сначала опишем проверку одного балла. Замыкание — выражение, которое можно вызвать как функцию. Его параметры записывают между вертикальными чертами. Тело может обращаться к переменным из окружающего кода.</p>
+<p><strong>Поиск первой подходящей попытки на Rust</strong></p>
+<pre><code class="language-rust">fn main() {
+    let scores = [60, 80, 75, 100];
+    let limit = 80;
+    let mut checked = 0;
+    let passes = |score| {
+        checked += 1;
+        score &gt;= limit
+    };
+
+    let first = scores.iter().copied().position(passes);
+    match first {
+        Some(i) =&gt; println!("Попытка №{}", i + 1),
+        None =&gt; println!("Порог не достигнут"),
+    }
+    println!("Проверено — {checked}");
+}</code></pre>
+<p>Метод <code>position</code> вызывает замыкание для очередного элемента и останавливается после первого <code>true</code>. Он возвращает индекс с нуля, поэтому при выводе прибавляем единицу. Получатся <samp>Попытка №2</samp> и <samp>Проверено — 2</samp>. Измените порог на 101. Тогда пройдут все четыре проверки, а результатом будет <code>None</code>.</p>
+<p>Тип параметра <code>score</code> компилятор выводит из места использования. Переменную <code>limit</code> замыкание читает по общей ссылке, а для <code>checked</code> ему нужна изменяемая ссылка. Такой доступ к внешним переменным называют захватом. Здесь <code>position</code> получает само замыкание и вызывает его. После завершения поиска счётчик снова доступен.</p>
+<p>Когда замыкание должно унести данные с собой, перед параметрами можно написать <code>move</code>. Тогда переменные захватываются по значению. Например, у <code>move |score| score &gt;= limit</code> будет своя копия числового порога. Если захватить так <code>checked</code>, изменяться будет копия счётчика. Для значения типа <code>String</code> захват по значению означает перемещение строки.</p>
+
+<h2>Ленивые адаптеры filter, map и сбор через collect</h2>
+<p>Предположим, жюри нужны первые две попытки, где достигнут порог. Для каждой покажем, сколько баллов не хватило до 100. Поместим печать внутрь проверки и предскажем, сколько раз она сработает.</p>
+<p><strong>Наблюдение за порядком вычислений на Rust</strong></p>
+<pre><code class="language-rust">fn main() {
+    let scores = [60, 80, 75, 100, 95];
+    let limit = 80;
+    let gaps = scores
+        .iter()
+        .copied()
+        .filter(|&amp;score| {
+            println!("Проверяем {score}");
+            score &gt;= limit
+        })
+        .map(|score| 100 - score)
+        .take(2);
+
+    println!("Начало");
+    let result: Vec&lt;_&gt; = gaps.collect();
+    println!("{result:?}");
+}</code></pre>
+<p>Первой строкой будет <samp>Начало</samp>. Адаптеры создают новый итератор. Пока никто не запрашивает элементы, проверки не выполняются. Обход начинается, когда <code>collect()</code> запрашивает данные для заполнения вектора. Запись <code>Vec&lt;_&gt;</code> говорит, какую коллекцию собрать, а тип элемента компилятор выводит сам.</p>
+<ol>
+    <li>Для первого результата <code>filter</code> проверит 60 и затем 80. Пройдёт число 80. Метод <code>map</code> превратит его в 20.</li>
+    <li>Для второго результата проверяются 75 и 100. Из сотни получаем 0.</li>
+    <li>После двух результатов <code>take(2)</code> остановит обход. Строки <samp>Проверяем 95</samp> не будет. Последней появится <samp>[20, 0]</samp>.</li>
+</ol>
+<p>Обратите внимание на параметры замыканий. Метод <code>filter</code> передаёт условию ссылку на элемент, чтобы при успехе выдать сам элемент дальше. После <code>copied()</code> элемент — число, и образец <code>|&amp;score|</code> извлекает его копию из ссылки. Метод <code>map</code> получает элемент по значению, поэтому в <code>|score|</code> амперсанда нет.</p>
+<p>Переставьте <code>take(2)</code> перед <code>filter</code>. Теперь из первых двух попыток пройдёт лишь одна, и результатом станет <samp>[20]</samp>. Порядок адаптеров меняет смысл запроса.</p>
+
+<h2>Практика</h2>
+<p><strong>1. Сохраните номера попыток.</strong> Для баллов <code>[60, 80, 75, 100]</code> получите вектор пар <samp>[(2, 80), (4, 100)]</samp>. Оставьте результаты от 80 включительно. Метод <code>enumerate()</code> выдаёт пары из индекса и элемента. Решите, в какой момент нужно пронумеровать попытки.</p>
+<details class="solution">
+    <summary>Разбор нумерации до фильтрации</summary>
+    <p>Позиция в журнале важна даже для отброшенных записей. Сначала добавьте к каждому баллу исходный индекс. Затем отфильтруйте пары и замените индекс на номер.</p>
+    <p><strong>Решение на Rust</strong></p>
+    <pre><code class="language-rust">fn main() {
+    let scores = [60, 80, 75, 100];
+    let selected: Vec&lt;_&gt; = scores
+        .into_iter()
+        .enumerate()
+        .filter(|&amp;(_, score)| score &gt;= 80)
+        .map(|(i, score)| (i + 1, score))
+        .collect();
+    println!("{selected:?}");
+}</code></pre>
+    <p>Если бы мы сначала пропустили только подходящие баллы и уже их пронумеровали, получились бы номера 1 и 2. При пороге выше 100 результатом будет пустой вектор.</p>
+</details>
+<p><strong>2. Постройте таблицу мест.</strong> В <code>HashMap</code> уже лежат лучшие баллы. Выведите сначала большие результаты. При равенстве баллов упорядочьте имена по возрастанию средствами Rust. Для Миры и Аси с 80 баллами первой должна идти Ася. Изучите <a href="https://doc.rust-lang.org/std/cmp/struct.Reverse.html">Reverse</a> и метод <a href="https://doc.rust-lang.org/std/primitive.slice.html#method.sort_by_key">sort_by_key</a>.</p>
+<details class="solution">
+    <summary>Разбор составного ключа сортировки</summary>
+    <p>Соберите пары в вектор. Метод <code>sort_by_key</code> сортирует по ключу, который вычисляет замыкание. Для кортежей Rust сравнивает первые поля, а при равенстве переходит ко вторым. Обернём только балл в <code>Reverse</code>, чтобы поменять направление сравнения баллов.</p>
+    <p><strong>Решение на Rust</strong></p>
+    <pre><code class="language-rust">use std::cmp::Reverse;
+use std::collections::HashMap;
+
+fn main() {
+    let best = HashMap::from([("Мира", 80), ("Лев", 90), ("Ася", 80)]);
+    let mut rows: Vec&lt;_&gt; = best.into_iter().collect();
+    rows.sort_by_key(|&amp;(name, score)| (Reverse(score), name));
+    for (name, score) in rows {
+        println!("{name} {score}");
+    }
+}</code></pre>
+    <p>Результат всегда один и тот же — <samp>Лев 90</samp>, <samp>Ася 80</samp>, <samp>Мира 80</samp>. Второе поле ключа задаёт порядок при ничьей независимо от обхода хеш-таблицы. Строки сравниваются лексикографически по байтам UTF-8. Такой порядок может отличаться от словарного, например для «Ё» и «Е».</p>
+</details>
+
+<p class="reading">Подробнее о <a href="https://doc.rust-lang.org/book/ch13-01-closures.html">замыканиях</a> и <a href="https://doc.rust-lang.org/book/ch13-02-iterators.html">итераторах</a> в The Rust Programming Language. Список адаптеров и примеры вызовов есть в <a href="https://doc.rust-lang.org/std/iter/trait.Iterator.html">справочнике Iterator</a>.</p>
+</main>
+</body>
+</html>

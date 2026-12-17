@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Коллекции Vec, HashMap и HashSet · Учебник по Rust</title>
+    <link rel="stylesheet" href="../style/style.css">
+    <link rel="stylesheet" href="../style/site.css">
+    <link rel="stylesheet" href="book.css">
+    <script src="../js/site.js" defer></script>
+    <script src="book.js" defer></script>
+</head>
+<body class="rust-book">
+<main id="content">
+<h1>7. Коллекции Vec, HashMap и HashSet</h1>
+<ul class="tags"><li><a href="../tags.html?tag=Rust">Rust</a></li></ul>
+<p class="lead">Мира отправила две попытки, Лев и Ася — по одной. В журнале четыре записи, а в таблице результатов нужны три строки. Построим обе коллекции и выведем участников в порядке их первого появления в журнале.</p>
+
+<h2>Журнал переменной длины в Vec</h2>
+<p>Число попыток узнаём только после окончания тура. Вектор <code>Vec&lt;T&gt;</code> хранит элементы одного типа подряд и умеет расти. Начните с пустого вектора <code>Vec::new()</code> или задайте начальные элементы макросом <code>vec!</code>. Добавим в журнал ещё одну попытку и затем отменим её.</p>
+<p><strong>Редактирование журнала на Rust</strong></p>
+<pre><code class="language-rust">fn main() {
+    let mut log: Vec&lt;(&amp;str, u8)&gt; = vec![("Мира", 80), ("Лев", 90)];
+    log.push(("Мира", 60));
+    log.push(("Ася", 0));
+    log.push(("Лев", 95));
+
+    let removed = log.pop();
+    println!("{removed:?}");
+    println!("Попыток — {}", log.len());
+    println!("{:?}", log.get(3));
+    println!("{:?}", log.get(4));
+}</code></pre>
+<p>Тип одного элемента — кортеж <code>(&amp;str, u8)</code>, пара имени и балла. Вектор владеет парами. Имена в нашем примере ссылаются на строковые литералы. Когда для каждой попытки нужно сохранить собственный текст, подойдёт <code>Vec&lt;(String, u8)&gt;</code>.</p>
+<p>Метод <code>push</code> дописывает элемент в конец, а <code>pop</code> снимает последний и отдаёт его вызывающей стороне. Здесь это <samp>Some(("Лев", 95))</samp>. Пустой вектор вернул бы <code>None</code>. Осталось четыре попытки с индексами от 0 до 3. Метод <code>get</code> заимствует элемент. Последние две строки вывода — <samp>Some(("Ася", 0))</samp> и <samp>None</samp>. Замена <code>log.get(4)</code> на <code>log[4]</code> приведёт к панике.</p>
+<p>Вектор можно передать как <code>&amp;log</code> в функцию с параметром <code>&amp;[(&amp;str, u8)]</code>. Так одна функция прочитает и вектор, и массив, и часть журнала. Если функция дописывает попытки, ей понадобится <code>&amp;mut Vec&lt;…&gt;</code>, потому что у среза фиксированная длина.</p>
+
+<h2>Длина, ёмкость и заимствование</h2>
+<p>Длина <code>len()</code> показывает, сколько элементов уже записано. Ёмкость <code>capacity()</code> показывает, сколько элементов поместится без нового выделения памяти. Вызов <code>Vec::with_capacity(100)</code> создаст пустой вектор с запасом как минимум на сто элементов. Читать элемент <code>[0]</code> в нём пока нельзя.</p>
+<p>Когда свободных мест нет, очередной <code>push</code> может переместить все элементы в другой участок памяти. Ссылка на старый участок стала бы недействительной. Проверьте, как Rust предотвращает такую ошибку.</p>
+<p><strong>Сохранение первого балла на Rust</strong></p>
+<pre><code class="language-rust">fn main() {
+    let mut scores = vec![80, 90];
+    let first = scores[0];
+    scores.push(60);
+    println!("Первый балл — {first}");
+}</code></pre>
+<p>Программа напечатает <samp>Первый балл — 80</samp>. Замените <code>scores[0]</code> на <code>&amp;scores[0]</code>. Теперь <code>first</code> заимствует элемент вплоть до печати, а <code>push</code> требует изменяемой ссылки на весь вектор. Возникнет ошибка E0502 даже при достаточной ёмкости. Для числа мы просто сохранили копию. Если нужен сам элемент после добавления, можно сначала вызвать <code>push</code> и затем взять ссылку по индексу.</p>
+
+<h2>Лучший результат по имени в HashMap</h2>
+<p>Для поиска рекорда Миры в журнале пришлось бы просмотреть все попытки. Заведём хеш-таблицу <code>HashMap&lt;K, V&gt;</code>. Каждому ключу типа <code>K</code> соответствует одно значение типа <code>V</code>. В нашем случае ключ — имя, значение — лучший балл.</p>
+<p><strong>Обновление таблицы через entry на Rust</strong></p>
+<pre><code class="language-rust">use std::collections::HashMap;
+
+fn main() {
+    let log = [("Мира", 80), ("Лев", 90), ("Мира", 60), ("Ася", 0)];
+    let mut best: HashMap&lt;&amp;str, u8&gt; = HashMap::new();
+
+    for (name, score) in log {
+        let saved = best.entry(name).or_insert(score);
+        *saved = (*saved).max(score);
+    }
+
+    for name in ["Мира", "Лев", "Ася", "Ира"] {
+        match best.get(name) {
+            Some(score) =&gt; println!("{name} {score}"),
+            None =&gt; println!("{name} без попыток"),
+        }
+    }
+}</code></pre>
+<p>Строка <code>use</code> позволяет использовать короткое имя типа из модуля стандартной библиотеки. Вызов <code>best.insert(name, score)</code> всегда записал бы последний результат. Тогда Мира потеряла бы 20 баллов. Проследите, что делает <code>entry</code>.</p>
+<ol>
+    <li>Для первой попытки Миры ключ свободен. Вызов <code>or_insert(80)</code> сохраняет 80 и возвращает изменяемую ссылку на это число.</li>
+    <li>Для второй попытки Миры ключ занят. Вызов <code>or_insert(60)</code> оставляет прежние 80 и возвращает ссылку на них.</li>
+    <li>В обоих случаях <code>saved</code> имеет тип <code>&amp;mut u8</code>. Выражение <code>(*saved).max(score)</code> выбирает большее число, а присваивание через <code>*saved</code> записывает его обратно.</li>
+</ol>
+<p>После каждой попытки у каждого встреченного участника хранится максимум всех его баллов к этому моменту. В конце получаем <samp>Мира 80</samp>, <samp>Лев 90</samp>, <samp>Ася 0</samp> и <samp>Ира без попыток</samp>. Вызов <code>get</code> сохраняет разницу между нулевым баллом и отсутствующим ключом.</p>
+<p>В примере имена для печати перечислены явно. Порядок обхода самой <code>HashMap</code> не определён и может меняться от запуска к запуску. Чтобы напечатать всех по алфавиту, придётся упорядочить записи. Для порядка первого появления есть другой приём.</p>
+
+<h2>Первые появления с HashSet</h2>
+<p>Множество <code>HashSet&lt;T&gt;</code> хранит уникальные элементы. Вставка возвращает <code>true</code>, только если мы добавили новый элемент. Будем проходить журнал в исходном порядке и сразу печатать каждое новое имя.</p>
+<p><strong>Список участников на Rust</strong></p>
+<pre><code class="language-rust">use std::collections::HashSet;
+
+fn main() {
+    let names = ["Мира", "Лев", "Мира", "Ася"];
+    let mut seen = HashSet::new();
+    for name in names {
+        if seen.insert(name) {
+            println!("{name}");
+        }
+    }
+    println!("Всего — {}", seen.len());
+}</code></pre>
+<p>Сначала появятся <samp>Мира</samp> и <samp>Лев</samp>. Вторая вставка имени Миры вернёт <code>false</code>. Затем появятся <samp>Ася</samp> и <samp>Всего — 3</samp>. Чтобы только проверить наличие имени без вставки, вызовите <code>seen.contains("Мира")</code>.</p>
+<p>Как и в таблице, у множества нет гарантированного порядка обхода. Здесь порядок задаёт массив <code>names</code>. Сравнение строк учитывает регистр и пробелы. Если протокол требует считать «Мира» и «мира» одним участником, сначала понадобится договориться, как приводить имена к единому виду.</p>
+
+<h2>Стоимость операций</h2>
+<p>Доступ по индексу в <code>Vec</code> занимает O(1). Один <code>push</code> может затронуть все элементы при росте буфера, но на длинной серии добавлений стоимость одного добавления в среднем составляет O(1). Это называют амортизированной оценкой. Удаление из начала вектора стоит O(n), поскольку оставшиеся элементы сдвигаются.</p>
+<p>Поиск и вставка в хеш-таблицу при обычном распределении ключей требуют в среднем O(1) операций с ключами. Вычисление хеша строки само зависит от её длины. Если длина имён ограничена, построение таблицы для <var>n</var> попыток займёт в среднем O(n) времени и O(k) дополнительной памяти для <var>k</var> разных имён.</p>
+
+<h2>Практика</h2>
+<p><strong>1. Сколько было попыток?</strong> Выведите число попыток Миры, Льва и Аси для журнала из примера с <code>HashMap</code>. Затем удалите запись Аси. Участник без попыток должен получить в этом отчёте число 0.</p>
+<details class="solution">
+    <summary>Разбор счётчика по имени</summary>
+    <p>Пустому ключу подходит начальное значение 0. После вставки или поиска увеличьте счётчик на единицу. При чтении <code>copied()</code> копирует число из ссылки внутри <code>Some</code>, а <code>unwrap_or(0)</code> подставляет ноль при <code>None</code>.</p>
+    <p><strong>Решение на Rust</strong></p>
+    <pre><code class="language-rust">use std::collections::HashMap;
+
+fn main() {
+    let log = [("Мира", 80), ("Лев", 90), ("Мира", 60), ("Ася", 0)];
+    let mut counts: HashMap&lt;&amp;str, usize&gt; = HashMap::new();
+    for (name, _) in log {
+        *counts.entry(name).or_insert(0) += 1;
+    }
+    for name in ["Мира", "Лев", "Ася"] {
+        let count = counts.get(name).copied().unwrap_or(0);
+        println!("{name} {count}");
+    }
+}</code></pre>
+    <p>Результаты для полного журнала — <samp>2</samp>, <samp>1</samp>, <samp>1</samp>. После удаления последней записи число попыток Аси станет нулём. В этой задаче балл за попытку не важен, поэтому в образце вместо него стоит <code>_</code>.</p>
+</details>
+<p><strong>2. Покажите рекорды в порядке первого появления.</strong> Теперь у Миры первая попытка на 60 баллов, а следующая на 80. Напечатайте итоговые строки по одному разу, сохранив порядок появления имён. Обойдитесь без заранее заданного списка участников.</p>
+<details class="solution">
+    <summary>Разбор двух проходов по журналу</summary>
+    <p>Сначала вычислите все рекорды. Если печатать сразу при первом появлении, у Миры окажется 60 баллов. Во втором проходе используйте множество, чтобы пропускать встреченные имена. Оба цикла заимствуют журнал.</p>
+    <p><strong>Решение на Rust</strong></p>
+    <pre><code class="language-rust">use std::collections::{HashMap, HashSet};
+
+fn main() {
+    let log = [("Мира", 60), ("Лев", 90), ("Мира", 80), ("Ася", 0)];
+    let mut best = HashMap::new();
+    for &amp;(name, score) in &amp;log {
+        let saved = best.entry(name).or_insert(score);
+        *saved = (*saved).max(score);
+    }
+
+    let mut seen = HashSet::new();
+    for &amp;(name, _) in &amp;log {
+        if seen.insert(name) {
+            println!("{name} {}", best[name]);
+        }
+    }
+}</code></pre>
+    <p>Получатся <samp>Мира 80</samp>, <samp>Лев 90</samp> и <samp>Ася 0</samp>. Здесь индексирование <code>best[name]</code> обосновано. Каждое имя из второго цикла уже попало в таблицу во время первого. Для неизвестного имени такое обращение вызвало бы панику.</p>
+</details>
+
+<p class="reading">Подробнее о <a href="https://doc.rust-lang.org/book/ch08-01-vectors.html">векторах</a> и <a href="https://doc.rust-lang.org/book/ch08-03-hash-maps.html">хеш-таблицах</a> в The Rust Programming Language. В стандартной библиотеке описаны <a href="https://doc.rust-lang.org/std/collections/hash_map/enum.Entry.html">Entry</a>, <a href="https://doc.rust-lang.org/std/collections/struct.HashSet.html">HashSet</a> и <a href="https://doc.rust-lang.org/std/collections/">стоимость операций с коллекциями</a>.</p>
+</main>
+</body>
+</html>

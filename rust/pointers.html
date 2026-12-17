@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Умные указатели Box, Rc и RefCell · Учебник по Rust</title>
+    <link rel="stylesheet" href="../style/style.css">
+    <link rel="stylesheet" href="../style/site.css">
+    <link rel="stylesheet" href="book.css">
+    <script src="../js/site.js" defer></script>
+    <script src="book.js" defer></script>
+</head>
+<body class="rust-book">
+<main id="content">
+<h1>12. Умные указатели Box, Rc и RefCell</h1>
+<ul class="tags"><li><a href="../tags.html?tag=Rust">Rust</a></li></ul>
+<p class="lead">После апелляции жюри изменило оценку Миры с 80 на 95. Для истории решений понадобится старая версия записи. Для двух открытых окон табло может понадобиться одна общая запись. Выберем представление данных, исходя из того, кто ими владеет и кто вправе их менять.</p>
+
+<h2>Box и размер рекурсивного типа</h2>
+<p>Обычно для истории достаточно <code>Vec&lt;u8&gt;</code>. Рассмотрим другой вариант, чтобы понять, как Rust представляет цепочки и деревья. Пусть у каждой редакции протокола есть балл и, возможно, предыдущая редакция. Если записать поле как <code>previous: Option&lt;Revision&gt;</code>, то для хранения одной редакции понадобится место ещё для одной, внутри неё ещё для одной, и так без конца. Компилятор отвергнет этот рекурсивный тип с ошибкой <code>E0072</code>.</p>
+<p>Умный указатель <code>Box&lt;T&gt;</code> владеет значением, размещённым в куче. Сам указатель на <code>Revision</code> имеет известный размер, каким бы длинным ни было продолжение цепочки. Добавим косвенность ровно в том месте, где тип ссылается на себя.</p>
+<p><strong>История исправлений на Rust</strong></p>
+<pre><code class="language-rust">struct Revision {
+    score: u8,
+    previous: Option&lt;Box&lt;Revision&gt;&gt;,
+}
+
+fn main() {
+    let initial = Revision {
+        score: 80,
+        previous: None,
+    };
+    let current = Revision {
+        score: 95,
+        previous: Some(Box::new(initial)),
+    };
+
+    let mut cursor = Some(&amp;current);
+    while let Some(revision) = cursor {
+        println!("{}", revision.score);
+        cursor = revision.previous.as_deref();
+    }
+}</code></pre>
+<p>Сначала программа печатает <samp>95</samp>, затем <samp>80</samp>. Вызов <code>Box::new(initial)</code> перемещает старую редакцию в <code>Box</code>. Обход начинается со ссылки на новую. Метод <code>as_deref</code> заимствует содержимое <code>Option&lt;Box&lt;Revision&gt;&gt;</code> и даёт <code>Option&lt;&amp;Revision&gt;</code>. Поэтому переменная <code>cursor</code> на каждом шаге имеет один и тот же тип, а цепочка остаётся целой.</p>
+<p>При выходе из <code>main</code> редакция <code>current</code> уничтожается вместе с полями. Уничтожение <code>Box</code> освобождает и его содержимое. Для очень длинной цепочки такое рекурсивное освобождение способно переполнить стек, даже если сам обход написан через цикл. Для линейного журнала из миллионов записей практичнее вектор.</p>
+
+<h2>Rc и несколько владельцев</h2>
+<p>Допустим, один снимок протокола открыт в окне судьи и на экране в зале. Любое из окон можно закрыть первым. Если заранее известно, что объект протокола переживёт оба окна, достаточно двух ссылок. Если каждое окно само должно удерживать снимок в памяти, можно дать каждому по <code>Rc</code>. Название происходит от <em>reference counting</em> — подсчёт ссылок.</p>
+<p><strong>Общий снимок на Rust</strong></p>
+<pre><code class="language-rust">use std::rc::Rc;
+
+fn main() {
+    let judge = Rc::new(String::from("Мира 95"));
+    let hall = Rc::clone(&amp;judge);
+    let bookmark = Rc::downgrade(&amp;judge);
+
+    println!("Владельцев: {}", Rc::strong_count(&amp;judge));
+    drop(judge);
+    println!("В зале: {hall}");
+    println!("Владельцев: {}", Rc::strong_count(&amp;hall));
+    drop(hall);
+    println!("Снимок удалён: {}", bookmark.upgrade().is_none());
+}</code></pre>
+<p>Вызов <code>Rc::clone</code> создаёт ещё один владеющий указатель на те же данные. Байты строки остаются в одном экземпляре. <code>Rc::strong_count</code> сначала показывает <samp>2</samp>. Вызов <code>drop(judge)</code> забирает указатель и сразу уничтожает его. На экране ещё видна строка <samp>В зале: Мира 95</samp>, а счётчик уже равен <samp>1</samp>.</p>
+<p>Закладка <code>bookmark</code> имеет тип <code>Weak&lt;String&gt;</code>. Такая слабая ссылка не удерживает значение в живых. Вызов <code>upgrade()</code> пытается получить из неё новый <code>Rc</code>. После закрытия второго окна это невозможно, поэтому последняя строка заканчивается на <samp>true</samp>. Сама служебная область со счётчиками может оставаться в памяти, пока есть слабые ссылки.</p>
+<p>Слабые ссылки полезны в деревьях. Родитель может владеть дочерними узлами через <code>Rc</code>, а дети хранить <code>Weak</code> для перехода к родителю. Если сделать обе стороны владеющими, получится цикл. Даже когда внешних владельцев уже нет, узлы продолжают удерживать друг друга, и память не освобождается.</p>
+
+<h2>RefCell и проверка заимствований во время работы</h2>
+<p>Снимок фиксирует данные на определённый момент. А если экран в зале должен сразу увидеть решение судьи? Разделяемое владение через <code>Rc</code> само по себе не даёт каждому владельцу права менять данные. Для общего состояния в одном потоке можно поместить внутрь <code>Rc</code> контейнер <code>RefCell&lt;T&gt;</code>. Он допускает изменение содержимого через общую ссылку. Это свойство называют <em>внутренней изменяемостью</em>.</p>
+<p>Правило остаётся прежним. Допустимо несколько одновременных заимствований для чтения или одно исключительное для записи. У <code>RefCell</code> методы заимствования проверяют это условие во время работы программы.</p>
+<p><strong>Обновление общего балла на Rust</strong></p>
+<pre><code class="language-rust">use std::cell::RefCell;
+use std::rc::Rc;
+
+fn main() {
+    let judge = Rc::new(RefCell::new(80_u8));
+    let hall = Rc::clone(&amp;judge);
+
+    {
+        let reading = hall.borrow();
+        println!("На экране: {reading}");
+        println!("Можно менять: {}", judge.try_borrow_mut().is_ok());
+    }
+
+    *judge.borrow_mut() = 95;
+    println!("На экране: {}", hall.borrow());
+}</code></pre>
+<p>Получится <samp>На экране: 80</samp>, <samp>Можно менять: false</samp>, затем <samp>На экране: 95</samp>. Почему попытка записи не прошла, хотя строкой выше чтение уже закончилось?</p>
+<p>Метод <code>borrow()</code> вернул объект <code>Ref&lt;u8&gt;</code>. Объект учитывает заимствование до своего уничтожения. Даже после последней печати переменная <code>reading</code> остаётся в блоке. На закрывающей фигурной скобке она уничтожается и освобождает доступ. Теперь <code>borrow_mut()</code> возвращает <code>RefMut&lt;u8&gt;</code>, а оператор <code>*</code> даёт записать новый балл. Здесь временный <code>RefMut</code> уничтожается в конце инструкции присваивания.</p>
+<p>При конфликте <code>borrow()</code> и <code>borrow_mut()</code> вызовут панику. Методы <code>try_borrow()</code> и <code>try_borrow_mut()</code> вместо этого вернут <code>Err</code>. Если конфликт ожидаем, выберите их и решите, как отложить операцию. Держите заимствования короткими, особенно когда передаёте управление неизвестному коду.</p>
+
+<h2>Как выбрать способ доступа</h2>
+<ul>
+    <li>Для обычной функции обновления балла начните с параметра <code>&amp;mut u8</code>. Компилятор проверит доступ до запуска программы.</li>
+    <li>Для узла дерева с единственным владельцем подойдёт <code>Box&lt;T&gt;</code>. Когда можно сослаться на узел по индексу в векторе, рассмотрите и этот вариант.</li>
+    <li>Для совместного владения снимком в одном потоке подходит <code>Rc&lt;T&gt;</code>. Для совместного владения изменяемым вектором в одном потоке бывает нужен <code>Rc&lt;RefCell&lt;Vec&lt;u8&gt;&gt;&gt;</code>.</li>
+    <li>Если в примере с табло нужен только один копируемый балл, можно упростить код до <code>Rc&lt;Cell&lt;u8&gt;&gt;</code> с операциями <code>get</code> и <code>set</code>. Тогда наружу вообще не выдаётся ссылка на число.</li>
+</ul>
+<p>Два окна в примерах обслуживает один поток. <code>Rc</code> нельзя пересылать между потоками, а <code>RefCell</code> нельзя разделять между ними по общей ссылке. Для одновременной работы нескольких потоков потребуются другие средства, например <code>Arc</code> и <code>Mutex</code>.</p>
+
+<h2>Практика</h2>
+<p><strong>1. Сохраните снимок.</strong> Во втором примере добавьте перед <code>drop(judge)</code> строку <code>let saved = bookmark.upgrade();</code>. Предскажите счётчик после закрытия окна судьи. Как изменится последняя строка, если вызвать <code>drop(saved)</code> только после её печати?</p>
+<details class="solution">
+    <summary>Разбор сильных и слабых ссылок</summary>
+    <p>Пока снимок жив, <code>upgrade()</code> возвращает <code>Some(Rc&lt;String&gt;)</code>. В момент создания <code>saved</code> сильных ссылок становится три, после закрытия окна судьи остаются две. Когда закроется зал, снимок всё ещё будет храниться благодаря <code>saved</code>. Последняя строка будет <samp>Снимок удалён: false</samp>. Перенесите <code>drop(saved)</code> перед ней, чтобы увидеть исходный результат.</p>
+</details>
+<p><strong>2. Освободите доступ раньше.</strong> В программе обновления балла добейтесь вывода <samp>Можно менять: true</samp>, сохранив первую печать и оба окна. Затем проверьте, сможет ли судья изменить балл, пока экран хранит две переменные, полученные через <code>borrow()</code>.</p>
+<details class="solution">
+    <summary>Разбор времени освобождения</summary>
+    <p>Вставьте <code>drop(reading);</code> сразу после первой печати. Для второго эксперимента до этой инструкции добавьте <code>let another = hall.borrow();</code>, а после проверки доступности вызовите <code>drop(another);</code>. Два читателя совместимы между собой. Пока остаётся хотя бы один, <code>try_borrow_mut()</code> вернёт ошибку. Печать снова покажет <samp>false</samp>.</p>
+</details>
+
+<p class="reading">Подробнее в документации <a href="https://doc.rust-lang.org/std/boxed/index.html">Box</a>, <a href="https://doc.rust-lang.org/std/rc/index.html">Rc и Weak</a>, <a href="https://doc.rust-lang.org/std/cell/struct.RefCell.html">RefCell</a> и <a href="https://doc.rust-lang.org/std/cell/struct.Cell.html">Cell</a>.</p>
+</main>
+</body>
+</html>

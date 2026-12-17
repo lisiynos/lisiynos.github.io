@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Потоки и каналы · Учебник по Rust</title>
+    <link rel="stylesheet" href="../style/style.css">
+    <link rel="stylesheet" href="../style/site.css">
+    <link rel="stylesheet" href="book.css">
+    <script src="../js/site.js" defer></script>
+    <script src="book.js" defer></script>
+</head>
+<body class="rust-book">
+<main id="content">
+<h1>15. Потоки и каналы</h1>
+<ul class="tags"><li><a href="../tags.html?tag=Rust">Rust</a></li></ul>
+<p class="lead">Протоколы двух площадок уже лежат в памяти. На каждой нужно посчитать работы с максимальным баллом. Сначала разделим сами данные, затем разберёмся, как собрать ответы, если площадки завершают подсчёт в разном порядке.</p>
+
+<h2>Параллельное чтение с thread::scope</h2>
+<p>Поток выполнения может заниматься своей частью работы, пока другой поток обрабатывает соседнюю часть. На многоядерном процессоре эти вычисления могут идти одновременно. Для примера возьмём один вектор баллов, в котором первые три попытки относятся к первой площадке.</p>
+<p><strong>Обработка двух срезов на Rust</strong></p>
+<pre><code class="language-rust">use std::thread;
+
+fn perfect(scores: &amp;[u8]) -&gt; usize {
+    scores.iter().filter(|&amp;&amp;s| s == 100).count()
+}
+
+fn main() {
+    let scores = vec![70, 100, 95, 100, 0, 100, 81];
+    let (a, b) = scores.split_at(3);
+
+    let total = thread::scope(|scope| {
+        let first = scope.spawn(|| perfect(a));
+        let second = perfect(b);
+        first.join().expect("сбой на первой площадке") + second
+    });
+
+    assert_eq!(total, perfect(&amp;scores));
+    println!("{total} из {}", scores.len());
+}</code></pre>
+<p>Ответ — <samp>3 из 7</samp>. <code>split_at(3)</code> формирует две ссылки на части вектора. Данные не копируются. Обе ссылки можно читать, пока вектор остаётся на месте. Метод <code>scope.spawn</code> запускает замыкание в новом потоке и сразу отдаёт дескриптор для ожидания результата.</p>
+<p>Текущий поток тем временем считает второй ответ. Вызов <code>join()</code> ожидает завершения первого потока и возвращает <code>Result</code>. При панике в рабочем потоке <code>expect</code> здесь прервёт и главный поток. Если ожидать окончания первого подсчёта <em>до</em> запуска второго, работа пойдёт последовательно.</p>
+<p>Ключевое свойство <code>thread::scope</code> состоит в том, что все запущенные в этой области потоки завершатся до выхода из неё. Так компилятор знает, что локальный вектор переживёт чтение. Обычный <code>thread::spawn</code> допускает более долгую работу. Его замыкание должно удовлетворять ограничению <code>'static</code>. Часто удобно передать ему владение вектором через <code>move</code>. Перемещение ссылки само по себе не продлевает жизнь данных.</p>
+
+<h2>Передача сообщений через mpsc</h2>
+<p>Теперь пусть каждая площадка отправляет номер и локальный счётчик одному получателю. Оба потока смогут завершиться в любом порядке. В аббревиатуре <code>mpsc</code> это несколько отправителей и один получатель — <i>multiple producer, single consumer</i>.</p>
+<p><strong>Сбор отчётов на Rust</strong></p>
+<pre><code class="language-rust">use std::{sync::mpsc, thread};
+
+fn main() {
+    let (tx, rx) = mpsc::channel();
+    let groups = [vec![70, 100, 95], vec![100, 0, 100, 81]];
+
+    thread::scope(|scope| {
+        for (id, scores) in groups.into_iter().enumerate() {
+            let sender = tx.clone();
+            scope.spawn(move || {
+                let count = scores.iter().filter(|&amp;&amp;s| s == 100).count();
+                sender.send((id, count)).expect("получатель ушёл");
+            });
+        }
+        drop(tx);
+
+        let mut counts = [0; 2];
+        for (id, count) in rx {
+            counts[id] = count;
+        }
+        println!("{counts:?}");
+    });
+}</code></pre>
+<p>Каждому замыканию достаются собственный отправитель, номер площадки и вектор. Метод <code>tx.clone()</code> создаёт ещё один способ записи в тот же канал. Пара <code>(id, count)</code> позволяет положить число в нужную ячейку даже при получении второго сообщения первым. Поэтому результат всегда <samp>[1, 2]</samp>.</p>
+<p>Цикл <code>for</code> по получателю ждёт новых сообщений, пока остаётся хотя бы один живой отправитель. Рабочие потоки освободят свои копии при выходе. Исходный <code>tx</code> принадлежит главному потоку. Без <code>drop(tx)</code> главный поток ждал бы конца сообщений, удерживая открытым собственный конец канала. Проверять это лучше мысленно, чтобы не пришлось принудительно останавливать программу.</p>
+
+<h2>Общее состояние, Arc и Mutex</h2>
+<p>Если работники собирают независимые результаты, проще передать их владельцу таблицы. Если же всем нужен доступ к одному изменяемому значению, можно взять <code>Arc&lt;Mutex&lt;T&gt;&gt;</code>. В отличие от <a href="pointers.html">Rc</a>, <code>Arc</code> меняет счётчик владельцев атомарно. <code>Mutex</code> разрешает изменять содержимое по очереди.</p>
+<p><strong>Общий рекорд на Rust</strong></p>
+<pre><code class="language-rust">use std::sync::{Arc, Mutex};
+use std::thread;
+
+fn main() {
+    let best = Arc::new(Mutex::new(0_u8));
+    let mut handles = Vec::new();
+
+    for score in [70, 95, 81] {
+        let shared = Arc::clone(&amp;best);
+        handles.push(thread::spawn(move || {
+            let mut record = shared.lock().expect("сбой под блокировкой");
+            *record = (*record).max(score);
+        }));
+    }
+
+    for handle in handles {
+        handle.join().expect("сбой потока");
+    }
+    println!("{}", *best.lock().unwrap());
+}</code></pre>
+<p>Вызов <code>lock</code> возвращает при успехе объект, который удерживает блокировку. Он освобождает её при выходе из области видимости. Чтение старого значения и запись нового происходят под одной блокировкой. Если разделить эти действия, два потока могут прочитать 70, затем один запишет 95, а второй затрёт результат числом 81. Теперь итог всегда <samp>95</samp>. При панике во время обновления мьютекс может оказаться «отравлен». В этом учебном примере при такой ошибке мы прерываем работу.</p>
+<p>Трейт <code>Send</code> означает, что значение можно безопасно передать между потоками. <code>Sync</code> означает, что между ними можно передать общую ссылку на значение. <code>Arc</code> решает задачу совместного владения. Для <code>Arc&lt;RefCell&lt;u8&gt;&gt;</code> компилятор всё равно запретит такой обмен, потому что сама <code>RefCell</code> не синхронизирует операции между потоками.</p>
+
+<h2>Практика</h2>
+<p><strong>1. Граница раздела.</strong> Измените первый пример так, чтобы разделять вектор посередине. Проверьте пустой вектор и вектор из одной сотни. Какой ответ должен получить каждый поток?</p>
+<details class="solution">
+    <summary>Как обрабатываются пустые части</summary>
+    <p>Используйте <code>scores.split_at(scores.len() / 2)</code>. При длине ноль обе части пусты, каждая даёт 0. При длине один левый срез пуст, правый содержит 100. Ответы — 0 и 1. Сравнение с <code>perfect(&amp;scores)</code> в конце программы проверит оба случая.</p>
+</details>
+<p><strong>2. Стоит ли создавать поток на каждую попытку?</strong> Участник прислал миллион решений. Как посчитать его рекорд ограниченным числом потоков и сократить время под блокировкой до нуля?</p>
+<details class="solution">
+    <summary>Локальные максимумы</summary>
+    <p>Разделите срез пополам, как в первом примере. Для каждой части вызовите <code>scores.iter().copied().max()</code>. Объедините полученные <code>Option&lt;u8&gt;</code> выражением <code>left.max(right)</code>. При сравнении <code>None</code> меньше любого <code>Some</code>. Блокировка для общего рекорда не нужна. Сравните с последовательным подсчётом в режиме <code>cargo run --release</code>. Создание потока требует времени, и для коротких срезов простой цикл часто быстрее.</p>
+</details>
+<p class="reading">Читайте о <a href="https://doc.rust-lang.org/std/thread/fn.scope.html">границах жизни потоков</a>, <a href="https://doc.rust-lang.org/std/sync/mpsc/">каналах mpsc</a> и <a href="https://doc.rust-lang.org/book/ch16-04-extensible-concurrency-sync-and-send.html">трейтах Send и Sync</a>.</p>
+</main>
+</body>
+</html>

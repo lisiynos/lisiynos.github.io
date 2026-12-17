@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Ошибки, Result и оператор ? · Учебник по Rust</title>
+    <link rel="stylesheet" href="../style/style.css">
+    <link rel="stylesheet" href="../style/site.css">
+    <link rel="stylesheet" href="book.css">
+    <script src="../js/site.js" defer></script>
+    <script src="book.js" defer></script>
+</head>
+<body class="rust-book">
+<main id="content">
+<h1>9. Ошибки, Result и оператор ?</h1>
+<ul class="tags"><li><a href="../tags.html?tag=Rust">Rust</a></li></ul>
+<p class="lead">В протоколе встретились три записи. Мира получила 0 баллов, у Льва вместо балла стоит прочерк, а у Аси записано 120. Если заменить все непонятные значения нулём, эти три случая станут неразличимы. Напишем функцию, которая сохранит различие и позволит судье найти опечатку.</p>
+
+<h2>Два исхода одной операции</h2>
+<p>Начните с одного поля. Метод <code>parse</code> пытается прочитать строку как значение заданного типа. Вызов <code>parse::&lt;i32&gt;()</code> возвращает <code>Result&lt;i32, ParseIntError&gt;</code>. Первый тип описывает успешный результат, второй хранит сведения об ошибке. У перечисления <code>Result&lt;T, E&gt;</code> два варианта, <code>Ok(T)</code> и <code>Err(E)</code>.</p>
+<p><strong>Проверка поля на Rust</strong></p>
+<pre><code class="language-rust">fn main() {
+    for raw in ["0", "-", "120"] {
+        match raw.parse::&lt;i32&gt;() {
+            Ok(n) if (0..=100).contains(&amp;n) =&gt; println!("Принято {n}"),
+            Ok(n) =&gt; println!("Вне диапазона {n}"),
+            Err(_) =&gt; println!("Не удалось прочитать {raw} как i32"),
+        }
+    }
+}</code></pre>
+<p>Сначала вы увидите <samp>Принято 0</samp>, затем <samp>Не удалось прочитать - как i32</samp> и <samp>Вне диапазона 120</samp>. Условие <code>if</code> после образца проверяется только при совпадении. Число 120 поместилось в <code>i32</code>, поэтому для него сработала вторая ветвь <code>Ok</code>.</p>
+<p>Попробуйте <code>"-1"</code> и <code>"3000000000"</code>. Отрицательное число распознаётся и нарушает правила олимпиады. Второе не помещается в <code>i32</code> и даёт <code>Err</code> уже при чтении. Выбор числового типа влияет на то, какие ошибки придётся объяснять пользователю.</p>
+
+<h2>Разбор строки с помощью оператора ?</h2>
+<p>Договоримся о формате. В строке ровно два поля, разделённые пробельными символами. Первое поле содержит имя без пробелов, второе содержит целый балл от 0 до 100 включительно. Отделим проверку формата от печати. Для каждой причины отказа заведём вариант перечисления.</p>
+<p><strong>Проверка протокола на Rust</strong></p>
+<pre><code class="language-rust">enum RowError {
+    Fields,
+    InvalidNumber,
+    Range(i32),
+}
+
+fn parse_row(line: &amp;str) -&gt; Result&lt;(&amp;str, i32), RowError&gt; {
+    let mut fields = line.split_whitespace();
+    let name = fields.next().ok_or(RowError::Fields)?;
+    let raw = fields.next().ok_or(RowError::Fields)?;
+    if fields.next().is_some() {
+        return Err(RowError::Fields);
+    }
+
+    let score = raw.parse::&lt;i32&gt;().map_err(|_| RowError::InvalidNumber)?;
+    if !(0..=100).contains(&amp;score) {
+        return Err(RowError::Range(score));
+    }
+    Ok((name, score))
+}
+
+fn main() {
+    let input = "Мира 0\nЛев -\nАся 120\nЛев\nМира 80";
+    for (i, line) in input.lines().enumerate() {
+        print!("{}. ", i + 1);
+        match parse_row(line) {
+            Ok((name, score)) =&gt; println!("{name} — {score}"),
+            Err(RowError::Fields) =&gt; println!("Нужны имя и балл"),
+            Err(RowError::InvalidNumber) =&gt; println!("Ожидалось число i32"),
+            Err(RowError::Range(n)) =&gt; println!("{n} вне диапазона 0..=100"),
+        }
+    }
+}</code></pre>
+<p>Пройдите строку <code>"Ася 120"</code> по шагам.</p>
+<ol>
+    <li>Итератор дважды возвращает <code>Some</code>. Метод <code>ok_or</code> превращает <code>Some(x)</code> в <code>Ok(x)</code>, а пропущенное поле <code>None</code> превратил бы в <code>Err(RowError::Fields)</code>. При третьем вызове <code>next()</code> поля закончились, значит, лишних данных нет.</li>
+    <li>Метод <code>map_err</code> меняет только ошибку. Здесь <code>parse</code> вернул <code>Ok(120)</code>, и замыкание не вызывается. Для прочерка замыкание заменило бы подробности ошибки разбора на <code>RowError::InvalidNumber</code>. Подчёркивание означает, что исходную причину мы сознательно отбросили.</li>
+    <li>Оператор <code>?</code> извлекает число из <code>Ok(120)</code>. Проверка диапазона возвращает <code>Err(RowError::Range(120))</code>. Вызывающий код печатает <samp>3. 120 вне диапазона 0..=100</samp> и продолжает цикл.</li>
+</ol>
+<p>Чтобы увидеть, где заканчивается действие <code>?</code>, замените получение <code>name</code> на <code>let name = match fields.next() { Some(s) =&gt; s, None =&gt; return Err(RowError::Fields) };</code>. При пропуске поля заканчивается один вызов <code>parse_row</code>. Цикл в <code>main</code> всё равно дойдёт до <samp>5. Мира — 80</samp>.</p>
+<p>В функции, возвращающей <code>Result</code>, знак вопроса можно ставить после выражения типа <code>Result</code>. В функции с результатом <code>Option</code> тот же оператор извлечёт значение из <code>Some</code> или досрочно вернёт <code>None</code>. Чтобы передать причину отсутствия поля из <code>Option</code> в <code>Result</code>, мы и вызвали <code>ok_or</code>.</p>
+<p>Для <code>Result</code> оператор <code>?</code> может перед возвратом преобразовать ошибку через <code>From</code>. Если убрать <code>map_err</code>, для нашего <code>RowError</code> такого преобразования из <code>ParseIntError</code> не найдётся. Компилятор сообщит об ошибке <code>E0277</code>. Как задают подобные преобразования, разберём в <a href="traits.html">следующей главе</a>.</p>
+
+<h2>Когда остановиться на первой ошибке</h2>
+<p>При проверке протокола удобно собрать все замечания. А при загрузке результатов для награждения опасно вернуть неполный список. Во втором случае можно собрать итератор из значений <code>Result</code> в один <code>Result&lt;Vec&lt;_&gt;, _&gt;</code>. Метод <code>collect</code> остановится на первом <code>Err</code>.</p>
+<p><strong>Загрузка столбца баллов на Rust</strong></p>
+<pre><code class="language-rust">fn read_scores(text: &amp;str) -&gt; Result&lt;Vec&lt;i32&gt;, usize&gt; {
+    text.lines()
+        .enumerate()
+        .map(|(i, line)| {
+            let n = line.trim().parse::&lt;i32&gt;().map_err(|_| i + 1)?;
+            if (0..=100).contains(&amp;n) {
+                Ok(n)
+            } else {
+                Err(i + 1)
+            }
+        })
+        .collect()
+}
+
+fn main() {
+    println!("{:?}", read_scores("80\n0\n95"));
+    println!("{:?}", read_scores("80\n-\n120"));
+}</code></pre>
+<p>Вывод состоит из двух строк, <samp>Ok([80, 0, 95])</samp> и <samp>Err(2)</samp>. Внутри <code>map</code> знак вопроса возвращает ошибку из <em>замыкания</em>. Сбор останавливает именно <code>collect</code>. Измените тип результата функции на <code>Vec&lt;Result&lt;i32, usize&gt;&gt;</code> и сравните вывод. Теперь даже ошибка в третьей строке попадёт в вектор.</p>
+
+<h2>Чем опасен unwrap при чтении данных</h2>
+<p>Метод <code>unwrap()</code> выдаёт значение из <code>Ok</code>, а при <code>Err</code> вызывает панику. Метод <code>expect("...")</code> добавляет к сообщению ваше пояснение. Оба подходят, когда ошибка означает нарушение гарантии программы, например если тестовые данные прямо в коде обязаны быть корректными. Внешний файл такой гарантии не даёт. Оставьте вызывающему коду выбор между повторным вводом, пропуском строки и остановкой.</p>
+
+<h2>Практика</h2>
+<p><strong>1. Назовите пропущенное поле.</strong> Измените <code>parse_row</code>, чтобы для пустой строки, <code>"Ася"</code> и <code>"Лев 90 80"</code> выдавать три разных сообщения. В каком месте потребуется пересмотреть <code>match</code>?</p>
+<details class="solution">
+    <summary>Разбор проверки полей</summary>
+    <p>Замените вариант <code>Fields</code> тремя вариантами <code>MissingName</code>, <code>MissingScore</code> и <code>ExtraField</code>. В первом <code>ok_or</code> укажите <code>RowError::MissingName</code>, во втором укажите <code>RowError::MissingScore</code>. При наличии третьего поля верните <code>Err(RowError::ExtraField)</code>.</p>
+    <p>В <code>main</code> вместо одной ветви <code>Err(RowError::Fields)</code> понадобятся три. Если забыть одну из них, компилятор укажет на неполный <code>match</code>. В программе с общим вариантом <code>Err(_)</code> такой подсказки не было бы.</p>
+</details>
+<p><strong>2. Сохраните все номера.</strong> Для столбца <code>"80\n-\n120\n0"</code> получите список ошибочных строк <samp>[2, 3]</samp>. Воспользуйтесь версией <code>read_scores</code>, которая возвращает вектор результатов.</p>
+<details class="solution">
+    <summary>Разбор сбора ошибок</summary>
+    <p>Смените тип результата на <code>Vec&lt;Result&lt;i32, usize&gt;&gt;</code>, оставив тело функции прежним. В <code>main</code> запишите <code>let rows = read_scores("80\n-\n120\n0");</code> и <code>let bad: Vec&lt;_&gt; = rows.into_iter().filter_map(Result::err).collect();</code>. Проверьте ответ через <code>println!("{bad:?}");</code>.</p>
+    <p>Метод <code>err</code> превращает ошибку в <code>Some(номер)</code>, а корректный балл в <code>None</code>. Поэтому нулевой балл не попадёт в список. Для полностью правильного столбца список окажется пустым.</p>
+</details>
+
+<p class="reading">Подробнее в <a href="https://doc.rust-lang.org/book/ch09-02-recoverable-errors-with-result.html">главе о передаче ошибок</a> и в справочнике по методам <a href="https://doc.rust-lang.org/std/result/enum.Result.html">Result</a> и <a href="https://doc.rust-lang.org/std/option/enum.Option.html#method.ok_or">Option::ok_or</a>.</p>
+</main>
+</body>
+</html>

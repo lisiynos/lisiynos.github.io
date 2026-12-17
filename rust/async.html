@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Асинхронный Rust и Tokio · Учебник по Rust</title>
+    <link rel="stylesheet" href="../style/style.css">
+    <link rel="stylesheet" href="../style/site.css">
+    <link rel="stylesheet" href="book.css">
+    <script src="../js/site.js" defer></script>
+    <script src="book.js" defer></script>
+</head>
+<body class="rust-book">
+<main id="content">
+<h1>16. Асинхронный Rust и Tokio</h1>
+<ul class="tags"><li><a href="../tags.html?tag=Rust">Rust</a></li></ul>
+<p class="lead">Одна площадка отвечает через 30 миллисекунд, другая через 10. Пока мы ждём первую, можно успеть получить ответ второй. Для этого хватит одного потока. Подменим сетевые запросы таймерами, чтобы провести эксперимент без сервера.</p>
+
+<h2>Зависимости и возможности Cargo</h2>
+<p>В Rust есть синтаксис <code>async</code> и <code>.await</code>, а в стандартной библиотеке есть трейт <code>Future</code>. Понадобится ещё исполнитель, который будет опрашивать задачи и будить их по сигналу таймера. Для этого возьмём библиотеку Tokio. Создайте новый проект в каталоге рядом с <code>practice</code>.</p>
+<pre><code>cargo new waiting --edition 2024
+cd waiting
+cargo add tokio@1 --features rt,macros,time</code></pre>
+<p>Проверьте раздел <code>[dependencies]</code> файла <code>Cargo.toml</code>. Если вы пропустили команду <code>cargo add</code>, добавьте туда одну строку вручную.</p>
+<pre><code id="tokio-dependency">tokio = { version = "1", features = ["rt", "macros", "time"] }</code></pre>
+<p>Требование <code>"1"</code> разрешает совместимые версии первой основной ветки. Cargo запишет выбранные версии в <code>Cargo.lock</code>. Для приложения этот файл стоит хранить в системе контроля версий. При первом запуске Cargo может понадобиться интернет для загрузки зависимостей.</p>
+<p>Возможность <code>rt</code> включает исполнитель, <code>macros</code> даёт макросы для запуска программы и объединения задач, <code>time</code> подключает таймеры. Дальше каждый пример целиком заменяет <code>src/main.rs</code>. Запускайте его командой <code>cargo run</code>.</p>
+
+<h2>Когда начинается работа Future</h2>
+<p><strong>Отложенный запрос на Rust</strong></p>
+<pre><code class="language-rust">use tokio::time::{Duration, sleep};
+
+async fn request() -&gt; u8 {
+    println!("Запрос отправлен");
+    sleep(Duration::from_millis(30)).await;
+    95
+}
+
+#[tokio::main(flavor = "current_thread")]
+async fn main() {
+    let answer = request();
+    println!("Значение Future создано");
+    let score = answer.await;
+    println!("Получено {score}");
+}</code></pre>
+<p>Первой появится строка <samp>Значение Future создано</samp>. Вызов <code>request()</code> создал значение, которое хранит состояние будущего вычисления. Тело <code>request</code> ещё не выполнялось. Когда <code>main</code> дойдёт до <code>answer.await</code>, начнётся работа и появится <samp>Запрос отправлен</samp>.</p>
+<p>Метод <code>poll</code> у <code>Future</code> сообщает, готов ли результат. Если таймер ещё не истёк, при опросе он регистрирует задачу для последующего пробуждения и возвращает <code>Poll::Pending</code>. Исполнитель может пока заняться другой работой. После пробуждения он снова опросит задачу. Готовый результат имеет вид <code>Poll::Ready</code>. В нашем коде <code>.await</code> извлечёт значение, и на экране появится <samp>Получено 95</samp>.</p>
+<p>Атрибут <code>#[tokio::main]</code> создаёт обычную точку входа, настраивает среду выполнения и в ней запускает асинхронный код. Параметр <code>current_thread</code> выбирает однопоточный исполнитель. Уберите <code>.await</code> после <code>sleep</code> и посмотрите на предупреждение компилятора. Созданный таймер сразу уничтожится, задержка пропадёт.</p>
+
+<h2>Два ожидания и tokio::join!</h2>
+<p>Попробуем одновременно ждать две площадки. Обратите внимание, какая из них быстрее и в каком порядке напечатаны результаты.</p>
+<p><strong>Объединение ответов на Rust</strong></p>
+<pre><code class="language-rust">use tokio::time::{Duration, sleep};
+
+async fn score(delay_ms: u64, value: u8) -&gt; u8 {
+    sleep(Duration::from_millis(delay_ms)).await;
+    value
+}
+
+#[tokio::main(flavor = "current_thread")]
+async fn main() {
+    let (a, b) = tokio::join!(score(30, 95), score(10, 81));
+    println!("А = {a}, Б = {b}");
+}</code></pre>
+<p>Вывод всегда <samp>А = 95, Б = 81</samp>. Макрос <code>join!</code> опрашивает обе ветви в одной задаче и возвращает кортеж в порядке аргументов. Первая ветвь может закончиться позже второй. Мы печатаем только после завершения обеих.</p>
+<table>
+    <thead><tr><th>Вариант</th><th>Ожидание А</th><th>Ожидание Б</th><th>Весь интервал</th></tr></thead>
+    <tbody>
+        <tr><td>Два вызова с <code>.await</code> подряд</td><td>0–30 мс</td><td>30–40 мс</td><td>40 мс</td></tr>
+        <tr><td><code>join!</code></td><td>0–30 мс</td><td>0–10 мс</td><td>30 мс</td></tr>
+    </tbody>
+</table>
+<p>Это расчёт для идеальных таймеров. Загрузка компьютера и точность часов влияют на реальное время, поэтому проверять точные миллисекунды в тесте ненадёжно. Замените строку с <code>join!</code> двумя выражениями <code>let a = score(30, 95).await;</code> и <code>let b = score(10, 81).await;</code>. Во втором случае таймер Б появится только после завершения А.</p>
+<p>Если в одной ветви вызвать <code>std::thread::sleep</code> или надолго занять процессор вычислениями без передачи управления, вторая ветвь тоже будет ждать. Для тяжёлых вычислений рассмотрите <a href="threads.html">отдельные потоки</a>. Для независимого запуска асинхронной задачи Tokio предоставляет <code>tokio::spawn</code>. Задача может пережить создавшую её функцию, поэтому ей нужно ограничение <code>'static</code>. Многопоточный исполнитель может переносить задачу между потоками, поэтому нужен <code>Send</code>. Функция <a href="https://docs.rs/tokio/latest/tokio/task/fn.spawn.html">tokio::spawn</a> требует обе гарантии и для самой задачи, и для её результата, даже на однопоточном исполнителе.</p>
+
+<h2>Практика</h2>
+<p><strong>1. Потерянный ответ.</strong> Площадка не ответит никогда. Ограничьте ожидание 20 миллисекундами. Для имитации запроса используйте <code>std::future::pending::&lt;u8&gt;()</code>. Что вернёт <code>tokio::time::timeout</code>?</p>
+<details class="solution">
+    <summary>Ограничение времени ожидания</summary>
+    <p><strong>Тайм-аут на Rust</strong></p>
+<pre><code class="language-rust">use std::future::pending;
+use tokio::time::{Duration, timeout};
+
+#[tokio::main(flavor = "current_thread")]
+async fn main() {
+    let result = timeout(Duration::from_millis(20), pending::&lt;u8&gt;()).await;
+    match result {
+        Ok(score) =&gt; println!("{score}"),
+        Err(_) =&gt; println!("Площадка не ответила"),
+    }
+}</code></pre>
+    <p>Получим <samp>Площадка не ответила</samp>. При истечении времени <code>timeout</code> вернёт <code>Err</code>. Отмена ожидания не откатывает действия, которые уже успела выполнить удалённая система. Кроме того, тайм-аут не может принудительно остановить код, который занят вычислениями и не отдаёт управление.</p>
+</details>
+<p><strong>2. Два вида ошибок.</strong> Пусть теперь ответ имеет тип <code>Result&lt;u8, String&gt;</code>. Как отличить сообщение об ошибке от площадки от истечения времени?</p>
+<details class="solution">
+    <summary>Как разобрать вложенный Result</summary>
+    <p>Нужно три ветви. <code>Ok(Ok(n))</code> содержит балл, <code>Ok(Err(message))</code> содержит ответ с ошибкой, а <code>Err(_)</code> означает истечение времени. Замените <code>pending::&lt;u8&gt;()</code> на <code>async { Err::&lt;u8, _&gt;(String::from("Нет тура")) }</code>, удалите импорт <code>pending</code> и проверьте вторую ветвь. Для первой используйте <code>async { Ok::&lt;_, String&gt;(95_u8) }</code>.</p>
+</details>
+<p class="reading">Подробнее о <a href="https://doc.rust-lang.org/book/ch17-01-futures-and-syntax.html">Future и синтаксисе async</a>, <a href="https://docs.rs/tokio/latest/tokio/attr.main.html">точке входа Tokio</a>, <a href="https://docs.rs/tokio/latest/tokio/macro.join.html">join!</a> и <a href="https://docs.rs/tokio/latest/tokio/time/fn.timeout.html">timeout</a>.</p>
+</main>
+</body>
+</html>

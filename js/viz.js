@@ -359,6 +359,28 @@
     return frames;
   }
 
+  // Unlike an exact search, lower_bound keeps hi exclusive and continues left on equality.
+  function lowerBoundFrames(scores, threshold) {
+    let lo = 0;
+    let hi = scores.length;
+    const frames = [];
+    const step = (caption, mid = null) => frames.push({ scores, lo, hi, mid, caption });
+    if (hi) step(`Ищем первый балл ≥ ${threshold} в диапазоне [0, ${hi}). Позиция hi за последним баллом.`);
+    while (lo < hi) {
+      const mid = lo + Math.floor((hi - lo) / 2);
+      const prefix = `В диапазоне [${lo}, ${hi}) получаем mid = ${mid}. `;
+      if (scores[mid] < threshold) {
+        step(prefix + `${scores[mid]} < ${threshold}. Пропускаем всё до середины включительно. Берём lo = ${mid + 1}.`, mid);
+        lo = mid + 1;
+      } else {
+        step(prefix + `${scores[mid]} ≥ ${threshold}. Отсюда и правее все проходят. Берём hi = ${mid}.`, mid);
+        hi = mid;
+      }
+    }
+    step(`Граница lo = hi = ${lo}. Число призёров при пороге ${threshold} равно ${scores.length} − ${lo} = ${scores.length - lo}.`);
+    return frames;
+  }
+
   // ----- graph traversal -----
 
   const GRAPH = {
@@ -575,6 +597,23 @@
     stage.append(row);
   }
 
+  function drawLowerBound(stage, { scores, lo, hi, mid }) {
+    const row = el('div', 'viz-search');
+    // The extra column lets both pointers reach len without indexing past the array.
+    for (let i = 0; i <= scores.length; i++) {
+      const end = i === scores.length;
+      const cell = el('div', 'viz-search-cell', end ? '—' : String(scores[i]));
+      if (!end && i >= hi) cell.classList.add('viz-search-found');
+      if (lo <= i && i < hi) cell.classList.add('viz-search-range');
+      if (i === mid) cell.classList.add('viz-search-mid');
+      const marks = [i === lo && 'lo', i === hi && 'hi', i === mid && 'mid'].filter(Boolean).join(' ');
+      const column = el('div', 'viz-search-column');
+      column.append(el('span', 'viz-search-pointer', `[${i}]`), cell, el('div', 'viz-search-pointer', marks));
+      row.append(column);
+    }
+    stage.append(row);
+  }
+
   const SVG_NS = 'http://www.w3.org/2000/svg';
 
   function svgNode(tag, attributes) {
@@ -717,6 +756,31 @@
       }
       const sorted = values.slice().sort((p, q) => p - q);
       replacePlayer(output, searchFrames(sorted, Number(keyText)), drawSearch);
+    }
+
+    for (const control of [list.input, target.input]) control.addEventListener('input', go);
+    go();
+  }
+
+  function mountLowerBound(root) {
+    const list = field('Баллы по возрастанию', '0 60 80 80 95 100', 80);
+    const target = field('Проходной балл', '80', 6);
+    const output = mountTool(root, [list.wrap, target.wrap]);
+    output.setAttribute('aria-live', 'polite');
+
+    function go() {
+      const text = list.input.value.trim();
+      const scores = parseNumbers(text);
+      const threshold = target.input.value.trim();
+      if (/[^\d\s]/.test(text) || scores.some((score) => score > 100)) {
+        showError(output, 'Введите целые баллы от 0 до 100 через пробел.');
+      } else if (scores.some((score, i) => i > 0 && score < scores[i - 1])) {
+        showError(output, 'Расположите баллы от меньшего к большему. Повторы допустимы.');
+      } else if (!/^\d+$/.test(threshold) || Number(threshold) > 101) {
+        showError(output, 'Введите целый проходной балл от 0 до 101.');
+      } else {
+        replacePlayer(output, lowerBoundFrames(scores, Number(threshold)), drawLowerBound);
+      }
     }
 
     for (const control of [list.input, target.input]) control.addEventListener('input', go);
@@ -1256,6 +1320,7 @@
     longarith: mountLong,
     sort: mountSort,
     binsearch: mountSearch,
+    'lower-bound': mountLowerBound,
     graph: mountGraph,
     fft: mountFFT,
   };

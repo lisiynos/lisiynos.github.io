@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Ввод, вывод и файлы · Учебник по Rust</title>
+    <link rel="stylesheet" href="../style/style.css">
+    <link rel="stylesheet" href="../style/site.css">
+    <link rel="stylesheet" href="book.css">
+    <script src="../js/site.js" defer></script>
+    <script src="book.js" defer></script>
+</head>
+<body class="rust-book">
+<main id="content">
+<h1>14. Ввод, вывод и файлы</h1>
+<ul class="tags"><li><a href="../tags.html?tag=Rust">Rust</a></li></ul>
+<p class="lead">Один судья прислал файл, второй вставил записи в терминал. В обоих случаях нам нужно пронумеровать непустые строки, чтобы потом сослаться на опечатки. Можно ли проверить программу, не создавая на диске тестовых файлов?</p>
+
+<h2>Протокол в памяти и метод lines</h2>
+<p>Начнём с короткого текста. Обратите внимание на пустую вторую строку, разные окончания строк и отсутствие перевода строки в конце файла.</p>
+<p><strong>Нумерация записей на Rust</strong></p>
+<pre><code class="language-rust">fn main() {
+    let text = "Мира 70\r\n\r\n Лев 80 \nАся 0";
+    for (i, line) in text.lines().enumerate() {
+        let row = line.trim();
+        if !row.is_empty() {
+            println!("{} | {row}", i + 1);
+        }
+    }
+}</code></pre>
+<p>Получим три записи.</p>
+<pre><samp>1 | Мира 70
+3 | Лев 80
+4 | Ася 0</samp></pre>
+<p>Метод <code>str::lines</code> даёт срезы исходного текста. Он убирает окончания строк <code>\n</code> и <code>\r\n</code>. Последняя запись без перевода строки тоже попадёт в цикл. Нумерацию ведём <em>до</em> пропуска пустых строк. Если сначала отфильтровать пустые строки, у Льва окажется номер 2, и судья не найдёт запись по этому номеру.</p>
+
+<h2>Ввод из файла или stdin</h2>
+<p>Сделаем отдельный проект, чтобы сохранить тесты из предыдущей главы. Выйдите из папки <code>practice</code> и выполните <code>cargo new rows --edition 2024</code>, затем <code>cd rows</code>. Скопируйте три строки ниже в файл <code>scores.txt</code> в корне проекта, рядом с <code>Cargo.toml</code>. Сохраните его в UTF-8 без метки порядка байтов (BOM).</p>
+<pre><samp id="scores">Мира 70
+
+Лев 80</samp></pre>
+<p>Используем первый аргумент после имени программы как путь к файлу. В отсутствие аргумента будем читать со стандартного ввода. В этом варианте источник целиком помещается в память.</p>
+<p><strong>Файл src/main.rs на Rust для локального запуска</strong></p>
+<pre><code class="language-rust" data-file="src/main.rs">use std::{env, fs, io};
+
+fn main() -&gt; io::Result&lt;()&gt; {
+    let text = match env::args_os().nth(1) {
+        Some(path) =&gt; fs::read_to_string(path)?,
+        None =&gt; io::read_to_string(io::stdin().lock())?,
+    };
+
+    for (i, line) in text.lines().enumerate() {
+        let row = line.trim();
+        if !row.is_empty() {
+            println!("{} | {row}", i + 1);
+        }
+    }
+    Ok(())
+}</code></pre>
+<pre><code>cargo run --quiet -- scores.txt</code></pre>
+<p>Отдельный аргумент <code>--</code> завершает список параметров Cargo. Всё дальше получает программа. Метод <code>nth(1)</code> пропускает нулевой элемент итератора, где обычно находится путь к самой программе. Вариант <code>args_os</code> позволяет передать путь, даже если его нельзя представить в UTF-8. Содержимое файла должно быть в UTF-8. Относительные пути отсчитываются от рабочего каталога, откуда вы запустили команду.</p>
+<p>Вызов <code>lock()</code> удерживает блокировку стандартного потока на время чтения. Оба способа чтения возвращают <code>io::Result&lt;String&gt;</code>. При ошибке <code>?</code> вернёт её из <code>main</code>, и процесс завершится с ненулевым кодом. Сравните запуск с существующим файлом и с вымышленным именем. В первом случае вы увидите строки с номерами 1 и 3, во втором — диагностику открытия файла.</p>
+<p>В оболочке Bash проверьте чтение со стандартного ввода командой <code>cargo run --quiet &lt; scores.txt</code>. В PowerShell можно использовать <code>Get-Content -Encoding utf8 scores.txt | cargo run --quiet</code>, если кодировка передачи текста внешним программам настроена на UTF-8. При ручном вводе программа ждёт конец потока. Нажмите <kbd>Ctrl</kbd> + <kbd>D</kbd> на пустой строке в Unix или <kbd>Ctrl</kbd> + <kbd>Z</kbd>, затем <kbd>Enter</kbd> в консоли Windows.</p>
+
+<h2>Построчная обработка с BufRead и Write</h2>
+<p>Для длинного журнала удобнее читать по одной строке. Передадим в функцию два объекта. Один умеет выдавать строки через трейт <code>BufRead</code>, другой принимает байты через <code>Write</code>. Даже если записей миллион, для обработки достаточно текущей строки и буферов ввода и вывода.</p>
+<p><strong>Проверка потоков в памяти на Rust</strong></p>
+<pre><code class="language-rust">use std::io::{self, BufRead, Write};
+
+fn number(input: impl BufRead, mut out: impl Write) -&gt; io::Result&lt;()&gt; {
+    for (i, line) in input.lines().enumerate() {
+        let line = line?;
+        let row = line.trim();
+        if !row.is_empty() {
+            writeln!(out, "{} | {row}", i + 1)?;
+        }
+    }
+    out.flush()
+}
+
+fn main() -&gt; io::Result&lt;()&gt; {
+    let text = "Мира 70\n\nЛев 80";
+    let mut buffer = Vec::new();
+    number(text.as_bytes(), &amp;mut buffer)?;
+    assert_eq!(buffer, "1 | Мира 70\n3 | Лев 80\n".as_bytes());
+    io::stdout().lock().write_all(&amp;buffer)
+}</code></pre>
+<p>На этот раз <code>lines()</code> принадлежит <code>BufRead</code>. Каждая попытка чтения даёт <code>Result&lt;String, io::Error&gt;</code>. Поток может оборваться и после десяти успешно прочитанных строк. Выражение <code>line?</code> разворачивает очередной результат. Только после этого можно вызвать <code>trim</code>.</p>
+<p>Срез байтов <code>&amp;[u8]</code> уже реализует <code>BufRead</code>. Вектор байтов реализует <code>Write</code>, а заимствование <code>&amp;mut buffer</code> оставляет нам сам вектор для сравнения. Макрос <code>writeln!</code> пишет в указанный приёмник и возвращает результат операции. Явный <code>flush</code> позволяет заметить ошибку при отправке накопленных данных.</p>
+
+<h2>Практика</h2>
+<p><strong>1. Без промежуточного вектора.</strong> Подключите <code>number</code> к стандартным потокам. Как передать в неё данные из файла, не меняя код функции?</p>
+<details class="solution">
+    <summary>Два вызова одной функции</summary>
+    <p>Оставьте в теле <code>main</code> только выражение <code>number(io::stdin().lock(), io::stdout().lock())</code> без точки с запятой. В случае файла используйте <code>let file = std::fs::File::open("scores.txt")?;</code> и верните <code>number(io::BufReader::new(file), io::stdout().lock())</code>. Обёртка <code>BufReader</code> читает данные из файла порциями и предоставляет методы <code>BufRead</code>.</p>
+</details>
+<p><strong>2. Битая строка.</strong> Что останется в векторе, если вторая строка состоит из одного байта <code>0xff</code>, который не может встретиться в корректном UTF-8?</p>
+<details class="solution">
+    <summary>Проверка частичного вывода</summary>
+    <p>В последнем примере замените всё тело <code>main</code>. Начните с <code>let mut buffer = Vec::new();</code> и вызовите <code>let result = number(&amp;b"A 10\n\xff\nB 20"[..], &amp;mut buffer);</code>. Проверьте <code>assert!(result.is_err());</code> и <code>assert_eq!(buffer, b"1 | A 10\n");</code>. Завершите <code>main</code> выражением <code>Ok(())</code>. Первая строка уже записана. Чтобы исключить публикацию неполной таблицы, можно сначала проверить все записи и лишь затем печатать результат.</p>
+</details>
+<p class="reading">Справочник стандартной библиотеки описывает <a href="https://doc.rust-lang.org/std/io/trait.BufRead.html">BufRead</a>, <a href="https://doc.rust-lang.org/std/io/trait.Write.html">Write</a> и <a href="https://doc.rust-lang.org/std/fs/fn.read_to_string.html">fs::read_to_string</a>.</p>
+</main>
+</body>
+</html>

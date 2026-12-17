@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Итоговый проект «Табло» · Учебник по Rust</title>
+    <link rel="stylesheet" href="../style/style.css">
+    <link rel="stylesheet" href="../style/site.css">
+    <link rel="stylesheet" href="book.css">
+    <script src="../js/site.js" defer></script>
+    <script src="book.js" defer></script>
+</head>
+<body class="rust-book">
+<main id="content">
+<h1>18. Итоговый проект «Табло»</h1>
+<ul class="tags"><li><a href="../tags.html?tag=Rust">Rust</a></li></ul>
+<p class="lead">Мира получила 70 баллов, улучшила результат до 95 и сдала ещё одно решение на 81. Теперь мы можем написать программу, которая сохранит её рекорд, расставит участников по местам в таблице и укажет на ошибки судьи в исходном файле.</p>
+<p><a class="start" href="tablo.zip" download>Скачать проект «Табло» (ZIP)</a></p>
+<p>Для самостоятельной работы сначала прочитайте условия и попробуйте написать программу по тестам. Или распакуйте архив, перейдите в каталог <code>tablo</code> и выполните <code>cargo test</code> и <code>cargo run --quiet -- scores.txt</code>. Достаточно стандартной библиотеки Rust.</p>
+
+<h2>Формат протокола и правила зачёта</h2>
+<p>В файле UTF-8 каждая непустая строка содержит ровно два поля, разделённых пробельными символами. Первое — уникальное имя участника без пробелов. Второе — целое число баллов от 0 до 100 включительно. Начальные и конечные пробелы не важны. Пустые строки пропускаем, но учитываем при нумерации.</p>
+<ul>
+    <li>Записи с одинаковым именем принадлежат одному участнику. Регистр важен. Участники с нулевым результатом остаются в таблице.</li>
+    <li>В зачёт идёт максимум из всех попыток. Сортируем по убыванию балла, при равенстве — по возрастанию имени в порядке сравнения строк Rust. Это даёт воспроизводимый порядок без языковых правил сортировки.</li>
+    <li>При первой ошибке выводим причину в поток ошибок, завершаемся с ненулевым кодом и не печатаем таблицу. Для пустого протокола успешный результат тоже пуст.</li>
+</ul>
+<p>Для сборки вручную выполните <code>cargo new tablo --edition 2024</code> рядом с предыдущими проектами. Затем <code>cd tablo</code>. У вас уже есть файл <code>Cargo.toml</code>. В архиве оставлены только необходимые поля.</p>
+<pre><code data-file="Cargo.toml">[package]
+name = "tablo"
+version = "0.1.0"
+edition = "2024"</code></pre>
+<p>Сохраните пример в <code>scores.txt</code> рядом с <code>Cargo.toml</code>. Перед чтением ответа выпишите имена в том порядке, в котором ожидаете их увидеть.</p>
+<pre><samp data-file="scores.txt">Мира 70
+Лев 95
+Мира 95
+
+Ася 0
+Мира 81
+Ян 80</samp></pre>
+<p>В готовой таблице будет четыре строки.</p>
+<pre><samp id="expected">Лев 95
+Мира 95
+Ян 80
+Ася 0</samp></pre>
+<p>Лев и Мира набрали поровну. Имя Льва идёт раньше. У Аси есть результат, хотя он и равен нулю. Последняя попытка Миры не изменила её место.</p>
+
+<h2>Шаг 1. Проверяем требования тестами</h2>
+<p>Создайте каталог <code>tests</code>. Запишем ожидания от функции <code>standings</code> в файл <code>tests/standings.rs</code>. Функция получит текст и вернёт либо вектор пар, либо сообщение об ошибке. Проверка не требует чтения с диска.</p>
+<p><strong>Интеграционные тесты на Rust</strong></p>
+<pre><code class="language-rust" data-file="tests/standings.rs">use tablo::standings;
+
+#[test]
+fn keep_best_and_order_ties() {
+    let text = "Мира 70\nЛев 95\nМира 95\n\nАся 0\nМира 81\nЯн 80";
+    assert_eq!(
+        standings(text).unwrap(),
+        [("Лев", 95), ("Мира", 95), ("Ян", 80), ("Ася", 0)]
+    );
+}
+
+#[test]
+fn handle_whitespace_and_empty_input() {
+    assert_eq!(standings("  Лев\t100\r\n").unwrap(), [("Лев", 100)]);
+    assert!(standings("\n  \n").unwrap().is_empty());
+}
+
+#[test]
+fn report_first_bad_line() {
+    for bad in ["Ян", "Ян 10 20", "Ян -1", "Ян 101", "Ян пять"] {
+        let text = format!("Ася 0\n\n{bad}\nМира 120");
+        let message = standings(&amp;text).unwrap_err();
+        assert!(message.starts_with("Строка 3:"), "{message}");
+    }
+}</code></pre>
+<p>В тестах <code>unwrap()</code> означает, что любой отказ при корректном вводе должен провалить тест. Для ошибочных данных используем <code>unwrap_err()</code>. Первый вызов <code>cargo test</code> сейчас не найдёт библиотеку <code>tablo</code>. Это ожидаемо. Создадим её и реализуем обещанный интерфейс.</p>
+
+<h2>Шаг 2. Считаем результаты в src/lib.rs</h2>
+<p>Разделим работу. Закрытая функция <code>parse_row</code> проверит одну запись. Публичная <code>standings</code> будет знать её номер, обновит максимум и отсортирует итог. Решите, кто будет владеть именами участников. Попробуйте обойтись без копирования текста.</p>
+<p><strong>Библиотека на Rust</strong></p>
+<pre><code class="language-rust" data-file="src/lib.rs">use std::cmp::Reverse;
+use std::collections::HashMap;
+
+fn parse_row(line: &amp;str) -&gt; Result&lt;(&amp;str, u8), &amp;'static str&gt; {
+    let mut fields = line.split_whitespace();
+    let (Some(name), Some(raw), None) = (fields.next(), fields.next(), fields.next()) else {
+        return Err("нужны имя и балл");
+    };
+    let score = raw
+        .parse::&lt;u8&gt;()
+        .ok()
+        .filter(|&amp;n| n &lt;= 100)
+        .ok_or("ожидался целый балл от 0 до 100")?;
+    Ok((name, score))
+}
+
+pub fn standings(text: &amp;str) -&gt; Result&lt;Vec&lt;(&amp;str, u8)&gt;, String&gt; {
+    let mut best: HashMap&lt;&amp;str, u8&gt; = HashMap::new();
+
+    for (i, line) in text.lines().enumerate() {
+        if line.trim().is_empty() {
+            continue;
+        }
+        let (name, score) = parse_row(line).map_err(|why| format!("Строка {}: {why}", i + 1))?;
+        let record = best.entry(name).or_insert(score);
+        *record = (*record).max(score);
+    }
+
+    let mut rows: Vec&lt;_&gt; = best.into_iter().collect();
+    rows.sort_unstable_by_key(|&amp;(name, score)| (Reverse(score), name));
+    Ok(rows)
+}</code></pre>
+<p>Запустите <code>cargo test</code>. Найдите в отчёте <samp>3 passed</samp> для <code>tests/standings.rs</code>. Если тест с одинаковыми результатами падает лишь иногда, проверьте, сравниваются ли имена при равенстве баллов. Порядок обхода <code>HashMap</code> не гарантирован.</p>
+<ol>
+    <li>Образец в <code>let … else</code> требует двух значений <code>Some</code> и третьего <code>None</code>. При лишнем поле или пропущенном балле сразу возвращаем ошибку.</li>
+    <li>Метод <code>ok()</code> превращает ошибку <code>parse</code> в <code>None</code>. Затем <code>filter</code> отсеивает значения от 101 до 255. Все ошибки балла здесь получают одно понятное объяснение. В <a href="errors.html">главе 9</a> мы различали их подробнее.</li>
+    <li>Вызов <code>entry(name).or_insert(score)</code> даёт изменяемую ссылку на балл в таблице. Для нового имени записываем первую попытку. Затем выбираем большее из двух чисел. По индукции после каждой строки в таблице хранится максимум всех уже увиденных попыток каждого участника.</li>
+    <li><code>Reverse</code> меняет порядок сравнения только баллов. При равенстве сравниваются имена в обычном порядке. Ключи сортировки кортежей сравниваются слева направо.</li>
+</ol>
+<p>Функция возвращает срезы исходного текста. Благодаря <a href="lifetimes.html">правилу для одной входной ссылки</a> компилятор связывает их время жизни с <code>text</code>. Пока читаем результат, владелец строки должен оставаться доступен. Для <var>m</var> попыток и <var>k</var> разных имён ограниченной длины получаем в среднем <code>O(m + k log k)</code> времени и <code>O(k)</code> дополнительной памяти. Сам текст файла тоже занимает память.</p>
+
+<h2>Шаг 3. Подключаем командную строку в src/main.rs</h2>
+<p>Программа принимает ровно один аргумент — путь к протоколу. Сначала полностью проверим файл, затем напечатаем строки. Функция <code>run</code> возвращает описание сбоя, а <code>main</code> решает, куда его поместить и какой код завершения сообщить оболочке.</p>
+<p><strong>Исполняемый крейт на Rust</strong></p>
+<pre><code class="language-rust" data-file="src/main.rs">use std::io::{self, Write};
+use std::process::ExitCode;
+use std::{env, fs};
+
+fn run() -&gt; Result&lt;(), String&gt; {
+    let mut args = env::args_os().skip(1);
+    let (Some(path), None) = (args.next(), args.next()) else {
+        return Err("Использование: tablo &lt;файл&gt;".into());
+    };
+    let text =
+        fs::read_to_string(&amp;path).map_err(|err| format!("Не удалось прочитать {path:?}: {err}"))?;
+    let rows = tablo::standings(&amp;text)?;
+
+    let mut out = io::stdout().lock();
+    for (name, score) in rows {
+        writeln!(out, "{name} {score}").map_err(|err| err.to_string())?;
+    }
+    out.flush().map_err(|err| err.to_string())
+}
+
+fn main() -&gt; ExitCode {
+    match run() {
+        Ok(()) =&gt; ExitCode::SUCCESS,
+        Err(message) =&gt; {
+            eprintln!("{message}");
+            ExitCode::FAILURE
+        }
+    }
+}</code></pre>
+<p>Запустите проверку, тесты и саму программу из каталога <code>tablo</code>.</p>
+<pre><code>cargo fmt
+cargo clippy --all-targets -- -D warnings
+cargo test
+cargo run --quiet -- scores.txt</code></pre>
+<p>Сравните вывод с образцом. В копии файла замените <code>Ася 0</code> на <code>Ася 101</code>. Ожидается <samp>Строка 5: ожидался целый балл от 0 до 100</samp>. Пустая четвёртая строка сохранила номер. Убедитесь, что даже результаты Льва и Миры до ошибки не напечатаны. При неверном формате выполнение не доходит до цикла вывода.</p>
+<p>Для запуска без Cargo соберите программу командой <code>cargo build --release</code>. По умолчанию исполняемый файл находится в <code>target/release/tablo</code>, в Windows — <code>target\release\tablo.exe</code>. Ему по-прежнему нужен путь к файлу первым аргументом.</p>
+
+<h2>Практика</h2>
+<p><strong>1. Порог награждения.</strong> Печатайте только участников с результатом не ниже 80. Можно ли найти конец списка без второй сортировки? Сначала проверьте пороги 0 и 100.</p>
+<details class="solution">
+    <summary>Двоичный поиск в убывающем списке</summary>
+    <p>Перед циклом вывода добавьте <code>let end = rows.partition_point(|&amp;(_, s)| s &gt;= 80);</code> и замените заголовок цикла на <code>for &amp;(name, score) in &amp;rows[..end] {</code>. Подходящие строки теперь образуют начало среза. Для образца получим Льва, Миру и Яна. При 0 попадут все четверо, при 100 никто. Сравните знак условия с <a href="search.html">предыдущей главой</a>.</p>
+</details>
+<p><strong>2. Ничья.</strong> Добавьте номера мест. Если два человека делят первое место, следующий получает третье. Для исходного файла нужны места 1, 1, 3, 4.</p>
+<details class="solution">
+    <summary>Как обойтись одним проходом</summary>
+    <p>Вернитесь к полному списку. До цикла объявите <code>let mut previous = None;</code> и <code>let mut place = 0;</code>. Перебирайте <code>for (i, (name, score)) in rows.into_iter().enumerate()</code>. Если <code>previous != Some(score)</code>, присвойте <code>place = i + 1;</code> и <code>previous = Some(score);</code>. В строке вывода добавьте <code>{place}</code> перед именем. Участники с одинаковым баллом идут подряд, поэтому место сохраняется до смены балла.</p>
+</details>
+<p class="reading">Для дальнейшей работы пригодятся <a href="https://doc.rust-lang.org/book/ch12-00-an-io-project.html">проект командной строки из официальной книги</a> и <a href="../algorithms.html">каталог алгоритмов курса</a>. <a href="index.html">Вернуться к оглавлению учебника</a>.</p>
+</main>
+</body>
+</html>

@@ -90,6 +90,29 @@
     "s6/alg_number_theory.html",
     "s6/olymp.html"
    ]
+  },
+  "rust": {
+   "title": "Учебник по Rust",
+   "pages": [
+    "rust/start.html",
+    "rust/basics.html",
+    "rust/control.html",
+    "rust/ownership.html",
+    "rust/strings.html",
+    "rust/model.html",
+    "rust/collections.html",
+    "rust/iterators.html",
+    "rust/errors.html",
+    "rust/traits.html",
+    "rust/lifetimes.html",
+    "rust/pointers.html",
+    "rust/modules.html",
+    "rust/io.html",
+    "rust/threads.html",
+    "rust/async.html",
+    "rust/search.html",
+    "rust/project.html"
+   ]
   }
  },
  "pages": {
@@ -449,6 +472,132 @@
    "title": "Алгебра и теория чисел: целочисленная арифметика, простые числа",
    "prev": "s3/segments_tree.html",
    "next": "s6/olymp.html"
+  },
+  "rust/start.html": {
+   "session": "rust",
+   "index": 0,
+   "title": "1. Первая программа и Cargo",
+   "prev": null,
+   "next": "rust/basics.html"
+  },
+  "rust/basics.html": {
+   "session": "rust",
+   "index": 1,
+   "title": "2. Типы, выражения и функции",
+   "prev": "rust/start.html",
+   "next": "rust/control.html"
+  },
+  "rust/control.html": {
+   "session": "rust",
+   "index": 2,
+   "title": "3. Условия, циклы и массивы",
+   "prev": "rust/basics.html",
+   "next": "rust/ownership.html"
+  },
+  "rust/ownership.html": {
+   "session": "rust",
+   "index": 3,
+   "title": "4. Владение и заимствование",
+   "prev": "rust/control.html",
+   "next": "rust/strings.html"
+  },
+  "rust/strings.html": {
+   "session": "rust",
+   "index": 4,
+   "title": "5. Строки и срезы",
+   "prev": "rust/ownership.html",
+   "next": "rust/model.html"
+  },
+  "rust/model.html": {
+   "session": "rust",
+   "index": 5,
+   "title": "6. Структуры, перечисления и match",
+   "prev": "rust/strings.html",
+   "next": "rust/collections.html"
+  },
+  "rust/collections.html": {
+   "session": "rust",
+   "index": 6,
+   "title": "7. Коллекции Vec, HashMap и HashSet",
+   "prev": "rust/model.html",
+   "next": "rust/iterators.html"
+  },
+  "rust/iterators.html": {
+   "session": "rust",
+   "index": 7,
+   "title": "8. Итераторы и замыкания",
+   "prev": "rust/collections.html",
+   "next": "rust/errors.html"
+  },
+  "rust/errors.html": {
+   "session": "rust",
+   "index": 8,
+   "title": "9. Ошибки, Result и оператор ?",
+   "prev": "rust/iterators.html",
+   "next": "rust/traits.html"
+  },
+  "rust/traits.html": {
+   "session": "rust",
+   "index": 9,
+   "title": "10. Трейты и обобщения",
+   "prev": "rust/errors.html",
+   "next": "rust/lifetimes.html"
+  },
+  "rust/lifetimes.html": {
+   "session": "rust",
+   "index": 10,
+   "title": "11. Времена жизни",
+   "prev": "rust/traits.html",
+   "next": "rust/pointers.html"
+  },
+  "rust/pointers.html": {
+   "session": "rust",
+   "index": 11,
+   "title": "12. Умные указатели Box, Rc и RefCell",
+   "prev": "rust/lifetimes.html",
+   "next": "rust/modules.html"
+  },
+  "rust/modules.html": {
+   "session": "rust",
+   "index": 12,
+   "title": "13. Модули и тесты",
+   "prev": "rust/pointers.html",
+   "next": "rust/io.html"
+  },
+  "rust/io.html": {
+   "session": "rust",
+   "index": 13,
+   "title": "14. Ввод, вывод и файлы",
+   "prev": "rust/modules.html",
+   "next": "rust/threads.html"
+  },
+  "rust/threads.html": {
+   "session": "rust",
+   "index": 14,
+   "title": "15. Потоки и каналы",
+   "prev": "rust/io.html",
+   "next": "rust/async.html"
+  },
+  "rust/async.html": {
+   "session": "rust",
+   "index": 15,
+   "title": "16. Асинхронный Rust и Tokio",
+   "prev": "rust/threads.html",
+   "next": "rust/search.html"
+  },
+  "rust/search.html": {
+   "session": "rust",
+   "index": 16,
+   "title": "17. Быстрый подсчёт призёров",
+   "prev": "rust/async.html",
+   "next": "rust/project.html"
+  },
+  "rust/project.html": {
+   "session": "rust",
+   "index": 17,
+   "title": "18. Итоговый проект «Табло»",
+   "prev": "rust/search.html",
+   "next": null
   }
  },
  "algorithms": [
@@ -547,6 +696,12 @@
      "anchor": "двоичный-бинарный-поиск-binsearch-бинпоиск",
      "title": "Двоичный (бинарный) поиск, BinSearch, БинПоиск",
      "section": "Двоичный (бинарный) поиск, BinSearch, БинПоиск"
+    },
+    {
+     "path": "rust/search.html",
+     "anchor": "двоичный-поиск-первой-подходящей-позиции",
+     "title": "17. Быстрый подсчёт призёров",
+     "section": "Двоичный поиск первой подходящей позиции"
     }
    ]
   },
@@ -1307,6 +1462,9 @@
    "heap"
   ],
   "s1/binsearch.html": [
+   "binsearch"
+  ],
+  "rust/search.html": [
    "binsearch"
   ],
   "s1/data_structures.html": [

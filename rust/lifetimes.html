@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Времена жизни · Учебник по Rust</title>
+    <link rel="stylesheet" href="../style/style.css">
+    <link rel="stylesheet" href="../style/site.css">
+    <link rel="stylesheet" href="book.css">
+    <script src="../js/site.js" defer></script>
+    <script src="book.js" defer></script>
+</head>
+<body class="rust-book">
+<main id="content">
+<h1>11. Времена жизни</h1>
+<ul class="tags"><li><a href="../tags.html?tag=Rust">Rust</a></li></ul>
+<p class="lead">Программа нашла в протоколе строку по имени участника. Имя для поиска уже можно удалить, а найденную строку мы хотим напечатать позже. Как объяснить компилятору, от какого из двух текстов зависит результат?</p>
+
+<h2>Когда время жизни можно опустить</h2>
+<p>Вспомните <a href="strings.html">срезы строк</a>. Значение <code>&amp;str</code> даёт доступ к части текста. Если владелец освободит память, читать эту часть больше нельзя. <strong>Время жизни ссылки</strong> задаёт участок программы, на котором ссылка должна оставаться действительной. Компилятор проверяет, что на всём этом участке исходные данные доступны и правила заимствования соблюдены.</p>
+<p><strong>Извлечение имени на Rust</strong></p>
+<pre><code class="language-rust">fn name(line: &amp;str) -&gt; Option&lt;&amp;str&gt; {
+    line.split_whitespace().next()
+}
+
+fn main() {
+    let mut line = String::from("Мира 80");
+    let participant = name(&amp;line);
+    println!("{participant:?}");
+    line.clear();
+    println!("Осталось байтов: {}", line.len());
+}</code></pre>
+<p>Вывод начинается с <samp>Some("Мира")</samp> и заканчивается строкой <samp>Осталось байтов: 0</samp>. Имя заимствовано у <code>line</code>. После первого <code>println!</code> оно больше нигде не нужно, и строку можно менять. Перенесите печать <code>participant</code> ниже <code>line.clear()</code>. Теперь компилятор сообщит о конфликте заимствований <code>E0502</code>. Для очистки нужна исключительная ссылка, а мы планируем ещё раз читать прежнее содержимое.</p>
+<p>У функции один входной параметр со ссылкой, поэтому компилятор связывает с ним выходную ссылку. Полная запись выглядит так — <code>fn name&lt;'a&gt;(line: &amp;'a str) -&gt; Option&lt;&amp;'a str&gt;</code>. Имя <code>'a</code> объявлено в угловых скобках и повторяется у обеих ссылок. Если вызывающий код получил <code>Some</code>, он может пользоваться срезом в пределах этого заимствования. Аннотация сама по себе не продлевает существование строки.</p>
+
+<h2>Два аргумента и ошибка E0106</h2>
+<p>Попробуйте прочитать заголовок <code>fn find(log: &amp;str, query: &amp;str) -&gt; Option&lt;&amp;str&gt;</code>. Возвращаемый текст мог бы оказаться частью протокола или частью поискового запроса. Для выбора между ними компилятору нужна подсказка в сигнатуре. Без неё возникнет ошибка <code>E0106</code>.</p>
+<p><strong>Поиск в протоколе на Rust</strong></p>
+<pre><code class="language-rust">fn find&lt;'a&gt;(log: &amp;'a str, query: &amp;str) -&gt; Option&lt;&amp;'a str&gt; {
+    log.lines()
+        .find(|line| line.split_whitespace().next() == Some(query))
+}
+
+fn main() {
+    let log = String::from("Мира 80\nЛев 60\nМира 95");
+    let row;
+    {
+        let query = String::from("Мира");
+        row = find(&amp;log, &amp;query);
+    }
+    println!("{row:?}");
+}</code></pre>
+<p>Первый параметр и результат связаны именем <code>'a</code>. Ссылка <code>query</code> получила отдельное, не записанное явно время жизни. Имя нужно только для сравнения. Метод итератора <code>find</code> возвращает первую подходящую строку из <code>log</code>. Поэтому программа напечатает <samp>Some("Мира 80")</samp>, хотя переменная <code>query</code> к этому моменту уже уничтожена. Чтобы найти лучший балл, потребовалось бы просмотреть и остальные попытки.</p>
+<p>Для эксперимента замените <code>query: &amp;str</code> на <code>query: &amp;'a str</code>. Так вы пообещаете возвращать ссылку лишь на тот срок, на который доступны оба аргумента. Снаружи внутреннего блока эта гарантия уже не действует, и компилятор укажет на слишком короткое время жизни <code>query</code> с кодом <code>E0597</code>. Тело функции при этом осталось прежним.</p>
+
+<h2>Когда результат зависит от обоих аргументов</h2>
+<p>Теперь запросим имя лидера по двум результатам. Заранее неизвестно, чьё имя понадобится. При равном счёте выберем того, кто выступил раньше.</p>
+<p><strong>Выбор лидера на Rust</strong></p>
+<pre><code class="language-rust">fn leader&lt;'a&gt;(first: (&amp;'a str, u8), second: (&amp;'a str, u8)) -&gt; &amp;'a str {
+    if first.1 &gt;= second.1 {
+        first.0
+    } else {
+        second.0
+    }
+}
+
+fn main() {
+    let first = String::from("Мира");
+    let winner;
+    {
+        let second = String::from("Лев");
+        winner = leader((&amp;first, 95), (&amp;second, 80)).to_owned();
+    }
+    println!("{winner}");
+}</code></pre>
+<p>Одинаковая метка <code>'a</code> не требует, чтобы обе переменные создали и уничтожили одновременно. Для вызова достаточно общего промежутка, на котором действительны обе ссылки. Внутри блока мы копируем выбранное имя в собственную <code>String</code> с помощью <code>to_owned()</code>. Внешний <code>println!</code> печатает <samp>Мира</samp>.</p>
+<p>Удалите <code>.to_owned()</code>. Даже при счёте 95 против 80 функция с такой сигнатурой вправе вернуть любую входную ссылку. Использовать результат после уничтожения <code>second</code> нельзя. Чтобы обойтись без копирования, перенесите печать внутрь блока или создайте <code>second</code> до него.</p>
+
+<h2>Ссылки в структурах и методах</h2>
+<p>Если в протоколе много строк, необязательно выделять память для каждого имени. Можно сохранить срезы исходного текста. У структуры с полем-ссылкой указывают параметр времени жизни. Он описывает зависимость от внешних данных.</p>
+<p><strong>Попытка с заимствованным именем на Rust</strong></p>
+<pre><code class="language-rust">struct Attempt&lt;'a&gt; {
+    name: &amp;'a str,
+    score: u8,
+}
+
+impl&lt;'a&gt; Attempt&lt;'a&gt; {
+    fn label(&amp;self) -&gt; &amp;'a str {
+        self.name
+    }
+}
+
+fn main() {
+    let line = String::from("Ася 95");
+    let label = {
+        let attempt = Attempt {
+            name: line.split_whitespace().next().expect("В примере есть имя"),
+            score: 95,
+        };
+        println!("Балл: {}", attempt.score);
+        attempt.label()
+    };
+    println!("Имя: {label}");
+}</code></pre>
+<p>Текстом владеет <code>line</code>. После печати <samp>Балл: 95</samp> локальная структура исчезает, а срез по-прежнему указывает внутрь живой строки. Отсюда вторая строка <samp>Имя: Ася</samp>. Метод <code>label</code> копирует саму ссылку и сохраняет связь с исходным текстом.</p>
+<p>Замените <code>-&gt; &amp;'a str</code> у метода на <code>-&gt; &amp;str</code>. Для метода с <code>&amp;self</code> или <code>&amp;mut self</code> пропущенное время жизни результата обычно берётся у ссылки на сам объект. Тогда <code>label</code> окажется связан с коротким заимствованием <code>attempt</code>, и показать имя за пределами блока не удастся.</p>
+
+<h2>Что означает 'static</h2>
+<p>Строковый литерал <code>"Мира"</code> имеет тип <code>&amp;'static str</code>. Байты такого литерала доступны всё время работы программы. Срез локальной <code>String</code> подобных гарантий не даёт. Если функция формирует подпись через <code>format!</code>, верните полученную <code>String</code> по значению. Попытка вернуть ссылку на локальный результат приведёт к ошибке <code>E0515</code>.</p>
+<p>В <a href="https://doc.rust-lang.org/rust-by-example/scope/lifetime/static_lifetime.html">ограничении <code>T: 'static</code></a> смысл немного другой. Значение типа <code>T</code> можно хранить сколь угодно долго без зависимости от краткоживущих заимствований. Тип <code>String</code> подходит под такое ограничение, хотя конкретную строку можно уничтожить уже на следующей строке программы. Это различие пригодится при запуске потоков.</p>
+
+<h2>Практика</h2>
+<p><strong>1. Запасное имя.</strong> Функция <code>name_or</code> принимает строку протокола и запасное имя. Она возвращает первое слово строки, а если слов нет, возвращает запасное имя. Расставьте времена жизни. Как изменится сигнатура, если запасное имя всегда равно литералу <code>"Гость"</code>?</p>
+<details class="solution">
+    <summary>Разбор двух сигнатур</summary>
+    <p>Оба входа могут стать результатом. Подойдёт <code>fn name_or&lt;'a&gt;(line: &amp;'a str, fallback: &amp;'a str) -&gt; &amp;'a str</code> с телом <code>line.split_whitespace().next().unwrap_or(fallback)</code>.</p>
+    <p>С постоянным запасным именем достаточно <code>fn name_or(line: &amp;str) -&gt; &amp;str</code> и <code>line.split_whitespace().next().unwrap_or("Гость")</code>. Ссылку на литерал можно использовать и в течение более короткого заимствования.</p>
+</details>
+<p><strong>2. Освободите исходный текст.</strong> В программе поиска перенесите <code>log</code> во внутренний блок рядом с <code>query</code>, оставив печать снаружи. Как получить <code>Option&lt;String&gt;</code> и скопировать только найденную строку?</p>
+<details class="solution">
+    <summary>Разбор перехода к владению</summary>
+    <p>Напишите <code>row = find(&amp;log, &amp;query).map(str::to_owned);</code>. В случае <code>Some</code> метод <code>map</code> создаст отдельную строку до выхода из блока. В случае <code>None</code> копировать нечего. Для проверки замените имя на <code>"Яна"</code>.</p>
+</details>
+
+<p class="reading">Подробнее в <a href="https://doc.rust-lang.org/book/ch10-03-lifetime-syntax.html">главе о временах жизни</a> и в <a href="https://doc.rust-lang.org/reference/lifetime-elision.html">правилах вывода пропущенных аннотаций</a>.</p>
+</main>
+</body>
+</html>
